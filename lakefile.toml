@@ -1,0 +1,9 @@
+name = "jsonschema"
+defaultTargets = ["Jsonschema"]
+
+[[lean_lib]]
+name = "Jsonschema"
+globs = ["Jsonschema.*"]
+
+[[require]]
+name = "std"
