@@ -1,9 +1,33 @@
 name = "jsonschema"
+version = "0.1.0"
+description = "Formally verified, high-performance pure Lean 4 JSON Schema validator (Draft 2020-12 & v1)"
+license = "MIT"
+licenseFiles = ["COPYING"]
+keywords = ["json-schema", "json", "validation", "formal-verification"]
+readmeFile = "README.rst"
 defaultTargets = ["Jsonschema"]
+testDriver = "jsonschema_suite"
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+linter.unusedVariables = true
 
 [[lean_lib]]
 name = "Jsonschema"
 globs = ["Jsonschema.*"]
 
-[[require]]
-name = "std"
+[[lean_lib]]
+name = "ProofTests"
+srcDir = "Tests"
+roots = ["ProofTests"]
+
+[[lean_exe]]
+name = "jsonschema_suite"
+srcDir = "Tests"
+root = "SuiteRunner"
+
+[[lean_exe]]
+name = "jsonschema_bench"
+srcDir = "Bench"
+root = "Benchmark"
