@@ -1,0 +1,40 @@
+name = "jsonschema_interop"
+version = "0.1.0"
+description = "Mathlib, Cslib, and Plausible interoperability bridge for Jsonschema"
+license = "MIT"
+licenseFiles = ["../COPYING"]
+defaultTargets = ["JsonschemaInterop"]
+lintDriver = "batteries/runLinter"
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+linter.unusedVariables = true
+
+[[require]]
+name = "jsonschema"
+path = ".."
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "52aa05ef6593d24ba15f7b297b0d20ca83bafcc4"
+
+[[require]]
+name = "cslib"
+git = "https://github.com/leanprover/cslib.git"
+rev = "50a9ef0195791bf28973d9188873ae125092d7a0"
+
+[[lean_lib]]
+name = "JsonschemaInterop"
+globs = ["JsonschemaInterop.*"]
+
+[[lean_lib]]
+name = "InteropTests"
+srcDir = "Tests"
+roots = ["InteropTests"]
+
+[[lean_exe]]
+name = "interop_fuzz"
+srcDir = "Tests"
+root = "PlausibleTests"
