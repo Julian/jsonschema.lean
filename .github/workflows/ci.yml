@@ -1,0 +1,252 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    name: Build, Proofs, Axiom Audit, Test Suite & Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify root and interop toolchains match
+        run: |
+          set -euo pipefail
+          if ! cmp -s lean-toolchain interop/lean-toolchain; then
+            echo "ERROR: lean-toolchain and interop/lean-toolchain differ!"
+            diff -u lean-toolchain interop/lean-toolchain || true
+            exit 1
+          fi
+
+      - name: Scan all Lean sources for forbidden constructs (sorry/admit/native_decide/axiom/unsafe/extern)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, re, sys
+          excluded_parts = {".lake", ".git", "JSON-Schema-Test-Suite"}
+          files = sorted(
+              p for p in pathlib.Path(".").rglob("*.lean")
+              if not (excluded_parts & set(p.parts))
+          )
+          def strip_lean(s):
+              out, i, n, depth = [], 0, len(s), 0
+              while i < n:
+                  if depth > 0:
+                      if s[i:i+2] == "/-": depth += 1; i += 2
+                      elif s[i:i+2] == "-/": depth -= 1; i += 2
+                      else:
+                          if s[i] == "\n": out.append("\n")
+                          i += 1
+                  elif s[i:i+2] == "/-":
+                      depth = 1; i += 2
+                  elif s[i:i+2] == "--":
+                      while i < n and s[i] != "\n": i += 1
+                  elif s[i] == "r" and (i == 0 or not (s[i-1].isalnum() or s[i-1] == "_")) and i + 1 < n and s[i+1] == "#":
+                      j = i + 1
+                      while j < n and s[j] == "#": j += 1
+                      if j < n and s[j] == "\"":
+                          hashes = j - (i + 1)
+                          closing = "\"" + ("#" * hashes)
+                          k = s.find(closing, j + 1)
+                          if k == -1:
+                              out.append("\n" * s[i:].count("\n")); i = n
+                          else:
+                              out.append("\n" * s[i:k+len(closing)].count("\n"))
+                              i = k + len(closing)
+                      else:
+                          out.append(s[i]); i += 1
+                  elif s[i] == "'":
+                      # Handle Lean character literals ('c', '\'', '\"', '\xNN', '\uNNNN')
+                      # without consuming identifier primes like x' or h'
+                      if i + 2 < n and s[i+1] != "\\" and s[i+1] != "'" and s[i+1] != "\n" and s[i+2] == "'":
+                          i += 3
+                      elif i + 3 < n and s[i+1] == "\\":
+                          j = i + 2
+                          if j < n and s[j] in ("x", "u"):
+                              j += 1
+                              while j < n and s[j] in "0123456789abcdefABCDEF": j += 1
+                          else:
+                              j += 1
+                          if j < n and s[j] == "'":
+                              i = j + 1
+                          else:
+                              out.append(s[i]); i += 1
+                      else:
+                          out.append(s[i]); i += 1
+                  elif s[i] == "\"":
+                      i += 1
+                      while i < n and s[i] != "\"":
+                          if s[i] == "\\" and i + 1 < n:
+                              if s[i+1] == "\n": out.append("\n")
+                              i += 2
+                          else:
+                              if s[i] == "\n": out.append("\n")
+                              i += 1
+                      i += 1
+                  else:
+                      out.append(s[i]); i += 1
+              return "".join(out)
+          pat = re.compile(
+              r"\b(sorry|admit|sorryAx|native_decide|bv_decide|ofReduceBool|trustCompiler|unsafe|axiom|implemented_by|extern)\b"
+          )
+          bad = []
+          for f in files:
+              cleaned = strip_lean(f.read_text())
+              for ln, line in enumerate(cleaned.splitlines(), 1):
+                  m = pat.search(line)
+                  if m:
+                      bad.append(f"{f}:{ln}: forbidden construct {m.group(0)!r}")
+          if bad:
+              print("\n".join(bad))
+              sys.exit(1)
+          print(f"OK: scanned {len(files)} Lean files, 0 forbidden constructs.")
+          PY
+
+      - name: Install Lean 4 toolchain
+        uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+
+      - name: Build library, proof tests, suite runner, and benchmarks
+        run: |
+          set -euo pipefail
+          lake build --wfail Jsonschema ProofTests jsonschema_suite jsonschema_bench 2>&1 | tee build.log
+          if grep -q "declaration uses 'sorry'" build.log; then
+            echo "ERROR: build output contains a 'sorry' warning!"
+            exit 1
+          fi
+
+      - name: Audit axioms (no sorryAx or custom axioms)
+        run: |
+          set -euo pipefail
+          lake env lean -DwarningAsError=true Tests/ProofTests.lean 2>&1 | tee axioms.log
+          if grep -q "sorryAx" axioms.log; then
+            echo "ERROR: theorem depends on sorryAx!"
+            exit 1
+          fi
+          awk '
+            /depends on axioms:|does not depend on any axioms/ {
+              if (buf) print buf; buf = $0; next
+            }
+            /^ / { if (buf) buf = buf $0; next }
+            { if (buf) { print buf; buf = "" } }
+            END { if (buf) print buf }
+          ' axioms.log > axioms_flat.log
+          expected=$(grep -c '^#print axioms ' Tests/ProofTests.lean)
+          actual=$(wc -l < axioms_flat.log | tr -d ' ')
+          if [ "$actual" -ne "$expected" ] || [ "$actual" -eq 0 ]; then
+            echo "ERROR: expected $expected audited axiom entries, got $actual!"
+            exit 1
+          fi
+          if grep -Ev "^'[^']+' (does not depend on any axioms|depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, +(propext|Classical\.choice|Quot\.sound))*\])$" axioms_flat.log; then
+            echo "ERROR: unexpected non-standard axiom detected!"
+            exit 1
+          fi
+          echo "Audited $actual/$expected theorems: standard axioms only."
+
+      - name: Check examples compile cleanly
+        run: |
+          set -euo pipefail
+          for f in examples/*.lean; do
+            lake env lean -DwarningAsError=true -DautoImplicit=false -DrelaxedAutoImplicit=false -Dlinter.unusedVariables=true "$f"
+          done
+
+      - name: Run full JSON Schema Test Suite (Draft 2020-12, v1, annotations & differential checks)
+        run: |
+          set -euo pipefail
+          lake test
+
+      - name: Run verified optimizer benchmarks
+        run: |
+          set -euo pipefail
+          lake exe jsonschema_bench
+
+  verify-interop:
+    name: Build, Lint, Fuzz & Audit Mathlib + Cslib + Plausible Interop Bridge
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: interop
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lean 4 toolchain (interop)
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: interop
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+
+      - name: Fetch prebuilt Mathlib cache
+        run: |
+          set -euo pipefail
+          lake exe cache get
+
+      - name: Build JsonschemaInterop, InteropTests & Plausible fuzzer
+        run: |
+          set -euo pipefail
+          lake build --wfail JsonschemaInterop InteropTests interop_fuzz 2>&1 | tee interop_build.log
+          if grep -q "declaration uses 'sorry'" interop_build.log; then
+            echo "ERROR: interop build output contains a 'sorry' warning!"
+            exit 1
+          fi
+
+      - name: Run Batteries + Mathlib linters on JsonschemaInterop
+        run: |
+          set -euo pipefail
+          lake lint -- JsonschemaInterop
+
+      - name: Run Plausible property-based fuzz suite
+        run: |
+          set -euo pipefail
+          lake exe interop_fuzz
+
+      - name: Audit interop axioms (no sorryAx or custom axioms)
+        run: |
+          set -euo pipefail
+          lake env lean -DwarningAsError=true Tests/InteropTests.lean 2>&1 | tee interop_axioms.log
+          if grep -q "sorryAx" interop_axioms.log; then
+            echo "ERROR: interop theorem depends on sorryAx!"
+            exit 1
+          fi
+          awk '
+            /depends on axioms:|does not depend on any axioms/ {
+              if (buf) print buf; buf = $0; next
+            }
+            /^ / { if (buf) buf = buf $0; next }
+            { if (buf) { print buf; buf = "" } }
+            END { if (buf) print buf }
+          ' interop_axioms.log > interop_axioms_flat.log
+          expected=$(grep -c '^#print axioms ' Tests/InteropTests.lean)
+          actual=$(wc -l < interop_axioms_flat.log | tr -d ' ')
+          if [ "$actual" -ne "$expected" ] || [ "$actual" -eq 0 ]; then
+            echo "ERROR: expected $expected audited interop axiom entries, got $actual!"
+            exit 1
+          fi
+          if grep -Ev "^'[^']+' (does not depend on any axioms|depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, +(propext|Classical\.choice|Quot\.sound))*\])$" interop_axioms_flat.log; then
+            echo "ERROR: unexpected non-standard axiom detected in interop!"
+            exit 1
+          fi
+          echo "Audited $actual/$expected interop theorems: standard axioms only."
