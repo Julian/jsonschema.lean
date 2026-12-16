@@ -113,18 +113,22 @@ Quick Start
 See ``examples/basic.lean`` and ``Tests/ProofTests.lean`` for complete
 examples, including compile-time ``draft202012%`` / ``v1%`` literals, automatic
 ``jsonschema_wf`` proofs for recursive ``#`` and mutually-recursive ``#/$defs``
-schemas, verified ``$defs``/``$ref`` inlining, and the full ``#print axioms``
-audit.
+schemas, verified ``$defs``/``$ref`` inlining, ``#guard_msgs`` macro/axiom
+checks, and the whole-library ``Lean.collectAxioms`` audit.
 
 Development & Verification
 --------------------------
 
 .. code-block:: sh
 
-   # Build the library, proof tests (with axiom audit), test suite, and benchmarks
+   # Build the library, proof tests (with whole-library axiom audit), test suite, and benchmarks
    lake build --wfail Jsonschema ProofTests jsonschema_suite jsonschema_bench
 
-   # Run the full JSON Schema Test Suite (Draft 2020-12, v1, annotations & differential checks)
+   # Replay compiled proofs independently through Lean's kernel checker
+   lake env leanchecker --fresh Jsonschema
+   lake env leanchecker ProofTests
+
+   # Run the full test suite (proof tests, JSON Schema Test Suite & differential checks)
    lake test
 
    # Run the verified optimizer benchmarks
@@ -133,11 +137,11 @@ Development & Verification
    # Verify examples compile cleanly
    lake env lean -DwarningAsError=true examples/basic.lean
 
-   # Build, lint, fuzz & audit the optional Mathlib + Cslib + Plausible bridge (interop/)
+   # Build, kernel-check, lint & test the optional Mathlib + Cslib + Plausible bridge (interop/)
    (cd interop && lake exe cache get && lake build --wfail JsonschemaInterop InteropTests interop_fuzz)
+   (cd interop && lake env leanchecker JsonschemaInterop InteropTests)
    (cd interop && lake lint -- JsonschemaInterop)
-   (cd interop && lake exe interop_fuzz)
-   (cd interop && lake env lean -DwarningAsError=true Tests/InteropTests.lean)
+   (cd interop && lake test)
 
 Contributing
 ------------
