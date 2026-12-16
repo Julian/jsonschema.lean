@@ -4,6 +4,7 @@ description = "Mathlib, Cslib, and Plausible interoperability bridge for Jsonsch
 license = "MIT"
 licenseFiles = ["../COPYING"]
 defaultTargets = ["JsonschemaInterop"]
+testDriver = "interop_fuzz"
 lintDriver = "batteries/runLinter"
 
 [leanOptions]
@@ -38,3 +39,4 @@ roots = ["InteropTests"]
 name = "interop_fuzz"
 srcDir = "Tests"
 root = "PlausibleTests"
+needs = ["InteropTests"]
