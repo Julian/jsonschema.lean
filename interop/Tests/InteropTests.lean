@@ -1,7 +1,15 @@
 module
 
+meta import Lean
 public import JsonschemaInterop
 public import Mathlib.Tactic.NormNum
+import all JsonschemaInterop
+import all JsonschemaInterop.Mathlib
+import all JsonschemaInterop.Cslib
+import all JsonschemaInterop.Plausible
+import all JsonschemaInterop.Plausible.Data
+import all JsonschemaInterop.Plausible.FromSchema
+import all JsonschemaInterop.Plausible.Schemas
 
 /-!
 # Interop Proof Tests & Axiom Audit (`Mathlib` + `Cslib` + `Plausible`)
@@ -25,8 +33,10 @@ Verifies at compile time that:
    schemas, and guarded `Draft202012.ValidatesClosed` / `V1.ValidatesClosed` subtypes, plus formal
    soundness theorems for numeric grid bounds, regex synthesis, `fromSchema`, `fromV1Schema`,
    `fromCoreSchema`, and `fromSchemaJson`.
-4. `#print axioms` confirms ALL interop theorems depend ONLY on standard Lean axioms
-   (`[propext, Classical.choice, Quot.sound]`).
+4. `#guard_msgs` pins `#print axioms` output on headline interop theorems, and a compile-time
+   `Lean.collectAxioms` environment audit verifies **100%** of declarations across all
+   `JsonschemaInterop.*` modules (including private declarations via `import all`) and
+   `InteropTests` depend ONLY on standard Lean axioms (`[propext, Classical.choice, Quot.sound]`).
 -/
 
 @[expose] public section
@@ -344,83 +354,130 @@ theorem plausible_genForSimpleType_int_example (v : Value)
     SimpleType.integer.matchesProp v :=
   genForSimpleType_sound .integer v h
 
-/-! ### 4. Formal Axiom Audit (Must show ONLY `[propext, Classical.choice, Quot.sound]`) -/
+/-! ### 4. Headline `#guard_msgs` Axiom Pins & Whole-Library Interop Environment Audit -/
 
+/--
+info: 'JsonschemaInterop.Mathlib.totalSchemaQuotExtensionHom_injective' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.Mathlib.totalSchemaQuotExtensionHom_injective
-#print axioms JsonschemaInterop.Mathlib.symmDiff_eq_xor
-#print axioms JsonschemaInterop.Mathlib.himp_eq_ite_top
-#print axioms JsonschemaInterop.Mathlib.validates_finset_inf
-#print axioms JsonschemaInterop.Mathlib.validates_finset_sup
-#print axioms JsonschemaInterop.Mathlib.Draft202012TotalQuot.toCoreTotalQuot_injective
-#print axioms JsonschemaInterop.Mathlib.V1TotalQuot.toCoreTotalQuot_injective
-#print axioms JsonschemaInterop.Mathlib.not_exists_all_lub_totalSchemaQuot
+
+/--
+info: 'JsonschemaInterop.Mathlib.not_completeLattice_extending_order' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.Mathlib.not_completeLattice_extending_order
-#print axioms Jsonschema.Decimal.eqv_iff_toRat_eq
-#print axioms Jsonschema.Decimal.le_iff_toRat_le
-#print axioms Jsonschema.Decimal.lt_iff_toRat_lt
-#print axioms Jsonschema.Decimal.isMultipleOf_iff_toRat
-#print axioms Jsonschema.Decimal.isInteger_iff_toRat
+
+/--
+info: 'JsonschemaInterop.Mathlib.validatesClosed_of_toRat_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.Mathlib.validatesClosed_of_toRat_eq
-#print axioms JsonschemaInterop.Mathlib.card_simpleType
-#print axioms JsonschemaInterop.Mathlib.mkTypes_quot_eq_of_toFinset_eq
-#print axioms JsonschemaInterop.Mathlib.mkRequired_quot_eq_of_toFinset_eq
-#print axioms JsonschemaInterop.CslibBridge.validates_of_value_eqv_wf
-#print axioms JsonschemaInterop.CslibBridge.instLawfulCongruenceTotalSchemaEquiv
-#print axioms JsonschemaInterop.CslibBridge.instLogicalEquivalenceTotalSchemaEquiv
+
+/--
+info: 'JsonschemaInterop.CslibBridge.instLawfulCongruenceSchemaAnnotEquiv' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.CslibBridge.instLawfulCongruenceSchemaAnnotEquiv
+
+/--
+info: 'JsonschemaInterop.CslibBridge.not_lawfulCongruence_schemaEquiv' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.CslibBridge.not_lawfulCongruence_schemaEquiv
-#print axioms JsonschemaInterop.CslibBridge.inPlaceOpTr_preserves_inPlaceStep
-#print axioms JsonschemaInterop.CslibBridge.inPlaceOpLTS_mtr_length_le
-#print axioms JsonschemaInterop.CslibBridge.guardedInPlaceLTS_terminating
-#print axioms JsonschemaInterop.CslibBridge.guardedInPlaceLTS_acyclic
+
+/--
+info: 'JsonschemaInterop.CslibBridge.guardedInvariant_evalFuel_and_opLTS' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.CslibBridge.guardedInvariant_evalFuel_and_opLTS
-#print axioms JsonschemaInterop.CslibBridge.inPlaceSubLTS_bounded_of_finite_acyclic
-#print axioms JsonschemaInterop.CslibBridge.pattern_validates_iff_mem_acceptor_language
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_bool
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_type
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_minLength
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_maxLength
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_const_str
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_not
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_allOf
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_anyOf
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_oneOf
-#print axioms JsonschemaInterop.CslibBridge.isRegular_stringLanguage_ifThenElse
-#print axioms JsonschemaInterop.CslibBridge.patternToRegularExpression?_matches_iff
-#print axioms JsonschemaInterop.CslibBridge.patternToEpsilonNA_language
-#print axioms JsonschemaInterop.CslibBridge.isRegular_pureRegexMatches
-#print axioms JsonschemaInterop.CslibBridge.isRegular_pureRegexMatches_unanchored
-#print axioms JsonschemaInterop.CslibBridge.matchStep_sound_pureRegex
-#print axioms JsonschemaInterop.CslibBridge.matchStep_complete_pureRegex
-#print axioms JsonschemaInterop.CslibBridge.matchStep_iff_mem_epsilonNA_language
+
+/--
+info: 'JsonschemaInterop.CslibBridge.matchStep_unanchored_iff_mem_unanchored_language' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.CslibBridge.matchStep_unanchored_iff_mem_unanchored_language
-#print axioms InteropTests.mathlib_dialect_boundedOrder
-#print axioms InteropTests.mathlib_compl_inf_example
-#print axioms InteropTests.mathlib_draft202012_deMorgan
-#print axioms InteropTests.mathlib_v1_double_compl
-#print axioms InteropTests.mathlib_decimal_toRat_eq
-#print axioms InteropTests.mathlib_multipleOf_6_1_5
-#print axioms InteropTests.mathlib_decimal_preorder_example
-#print axioms InteropTests.mathlib_draft202012_no_completeLattice
-#print axioms InteropTests.cslib_non_congruence_check
-#print axioms InteropTests.cslib_username_constraints_regular
-#print axioms InteropTests.cslib_oneOf_regular
-#print axioms InteropTests.cslib_ifThenElse_regular
-#print axioms InteropTests.cslib_pureRegex_isRegular
-#print axioms InteropTests.cslib_pureRegex_unanchored_isRegular
-#print axioms InteropTests.cslib_digits1to3_matchStep_iff_epsilonNA
-#print axioms JsonschemaInterop.PlausibleBridge.lowerIndexBound_sound
-#print axioms JsonschemaInterop.PlausibleBridge.upperIndexBound_sound
-#print axioms JsonschemaInterop.PlausibleBridge.genStringOfLen_sound
-#print axioms JsonschemaInterop.PlausibleBridge.genStringForRegex_sound
-#print axioms JsonschemaInterop.PlausibleBridge.fromCompiledValidator_sound
-#print axioms JsonschemaInterop.PlausibleBridge.fromCoreSchema_sound
+
+/--
+info: 'JsonschemaInterop.PlausibleBridge.fromSchema_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.PlausibleBridge.fromSchema_sound
+
+/--
+info: 'JsonschemaInterop.PlausibleBridge.fromV1Schema_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.PlausibleBridge.fromV1Schema_sound
-#print axioms JsonschemaInterop.PlausibleBridge.fromSchemaJson_sound
+
+/--
+info: 'JsonschemaInterop.PlausibleBridge.genForSimpleType_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
 #print axioms JsonschemaInterop.PlausibleBridge.genForSimpleType_sound
-#print axioms InteropTests.plausible_fromSchema_sound_example
-#print axioms InteropTests.plausible_fromV1Schema_sound_example
-#print axioms InteropTests.plausible_genForSimpleType_int_example
+
+-- Exhaustive compile-time environment audit: inspects EVERY declaration (public and private)
+-- across ALL `JsonschemaInterop.*` modules AND `InteropTests` itself using `Lean.collectAxioms`,
+-- verifying only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) are ever used
+-- and zero custom axioms, `unsafe`, `@[extern]`, or `@[implemented_by]` escapes exist.
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let allowed : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
+  let isAutoCtorIdx (n : Name) : Bool :=
+    match n with
+    | .str (.str ind "ctorIdx") "_impl" =>
+        match env.find? ind with | some (.inductInfo _) => true | _ => false
+    | .str ind "ctorIdx" =>
+        match env.find? ind with | some (.inductInfo _) => true | _ => false
+    | _ => false
+  let mut auditedMods : Nat := 0
+  let mut auditedDecls : Nat := 0
+  let mut failures : Array String := #[]
+  let checkDecl (declName : Name) (cinfo : ConstantInfo) : CommandElabM (Array String) := do
+    let mut errs : Array String := #[]
+    if cinfo matches .axiomInfo _ then
+      errs := errs.push s!"custom declaration of axiom kind: {declName}"
+    if cinfo.isUnsafe && !isAutoCtorIdx declName then
+      errs := errs.push s!"unexpected non-safe declaration: {declName}"
+    if Lean.isExtern env declName then
+      errs := errs.push s!"unexpected external FFI declaration: {declName}"
+    if let some impl := Lean.Compiler.getImplementedBy? env declName then
+      if !(isAutoCtorIdx declName && isAutoCtorIdx impl) then
+        errs := errs.push s!"unexpected implementation override: {declName} -> {impl}"
+    let axs ← Lean.collectAxioms declName
+    let extra := axs.filter (!allowed.contains ·)
+    if !extra.isEmpty then
+      errs := errs.push s!"{declName} uses non-standard axioms: {extra.toList}"
+    return errs
+  for i in [:env.header.moduleNames.size] do
+    let modName := env.header.moduleNames[i]!
+    if modName == `JsonschemaInterop || (`JsonschemaInterop).isPrefixOf modName then
+      auditedMods := auditedMods + 1
+      for declName in env.header.moduleData[i]!.constNames do
+        if let some cinfo := env.find? declName then
+          auditedDecls := auditedDecls + 1
+          let errs ← checkDecl declName cinfo
+          failures := failures ++ errs
+  for (declName, cinfo) in env.constants.map₂ do
+    auditedDecls := auditedDecls + 1
+    let errs ← checkDecl declName cinfo
+    failures := failures ++ errs
+  if auditedMods < 7 || auditedDecls < 2000 then
+    throwError m!"whole-library interop audit covered unexpectedly few targets: {auditedMods} modules, {auditedDecls} declarations"
+  if !failures.isEmpty then
+    throwError m!"whole-library interop audit failed with {failures.size} issue(s):\n{"\n".intercalate (failures[:25].toArray.toList)}"
 
 end InteropTests

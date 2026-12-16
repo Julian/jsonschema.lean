@@ -1,3 +1,4 @@
+import Lean
 import Jsonschema
 
 /-!
@@ -14,8 +15,11 @@ at compile time that:
    (`"instance valid under schema A iff valid under simplified schema B"`), including
    algebraic laws (De Morgan, double negation) and invariances (numeric representation
    `1 == 1.00`, JSON object key-order permutation).
-4. `#print axioms` confirms all core master theorems depend ONLY on standard Lean 4 axioms
-   (`propext`, `Classical.choice`, `Quot.sound`) with ZERO `sorryAx` or extra axioms.
+4. `#guard_msgs` pins compile-time error diagnostics for `draft202012%` and `v1%` literals as well
+   as `#print axioms` output on headline theorems, and a compile-time `Lean.collectAxioms`
+   environment audit verifies **100%** of declarations across all `Jsonschema.*` modules and
+   `ProofTests` use ONLY standard Lean 4 axioms (`propext`, `Classical.choice`, `Quot.sound`) with
+   zero custom axioms, `sorryAx`, `unsafe`, `@[extern]`, or `@[implemented_by]` escapes.
 -/
 
 namespace ProofTests
@@ -1403,210 +1407,8 @@ def unsortedJsonObj : Lean.Json :=
 #guard (match Draft202012.decodeChecked JsonPointer (.str "/a/b~1c") with
   | .ok p => p == JsonPointer.mk ["a", "b/c"] | .error _ => false)
 
-/-! ### 8. Formal Axiom Audit (Must show ONLY standard Lean axioms; ZERO `sorryAx` or `ofReduceBool`) -/
+/-! ### 8. Regression Checks & Negative Compile-Time Macro Diagnostics (`#guard_msgs`) -/
 
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isUsingFastPath_of_pure
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isUsingFastPath_of_inlined
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isUsingFastPath_of_table
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isUsingFastPath_of_selfContained_table
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValid_total
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValidFast_iff_validates
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValidJson_total
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValidJsonFast_iff_validates
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.compile
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.compile_usingFastPath_of_pure
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.compile_usingFastPath_of_selfContained_table
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.decide
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.decideJson
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.parseValidated
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.parseValidated_err_nonempty
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.decodeValidated
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.decodeValidatedJsonWF
-#print axioms Jsonschema.Eval.CertifiedCompiledValidator.decodeValidatedJson
-#print axioms Jsonschema.Eval.decodeValidatedJson
-#print axioms Jsonschema.Eval.Validator.decodeAs_sound
-#print axioms Jsonschema.Eval.Validator.decodeJsonAs_sound
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_decodeAs_sound
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_decodeJsonAs_sound
-#print axioms Jsonschema.Optimize.evalProgram_iff_validates_of_selfContained
-#print axioms Jsonschema.Optimize.wellFormed_ofJson_of_jsonWF
-#print axioms Jsonschema.Optimize.JsonWF_normalizeIntegralJson
-#print axioms Jsonschema.Optimize.ofJson_normalizeIntegralJson_eqv
-#print axioms Jsonschema.Draft202012.compile_isValid_sound
-#print axioms Jsonschema.Draft202012.compile_isValidJson_sound
-#print axioms Jsonschema.Draft202012.compile_isUsingFastPath_of_pure
-#print axioms Jsonschema.Draft202012.compile_isUsingFastPath_of_inlined
-#print axioms Jsonschema.Draft202012.compile_isUsingFastPath_of_table
-#print axioms Jsonschema.Draft202012.compile_isValid_total
-#print axioms Jsonschema.Draft202012.compile_isValidFast_iff_validates
-#print axioms Jsonschema.Draft202012.compile_isValidJson_total
-#print axioms Jsonschema.Draft202012.compile_isValidJsonFast_iff_validates
-#print axioms Jsonschema.Draft202012.decodeAs_sound
-#print axioms Jsonschema.Draft202012.decodeJsonAs_sound
-#print axioms Jsonschema.Draft202012.decodeChecked_sound
-#print axioms Jsonschema.Draft202012.decodeCheckedWithRegistry_sound
-#print axioms Jsonschema.V1.compile_isValid_sound
-#print axioms Jsonschema.V1.compile_isValidJson_sound
-#print axioms Jsonschema.V1.compile_isUsingFastPath_of_pure
-#print axioms Jsonschema.V1.compile_isUsingFastPath_of_inlined
-#print axioms Jsonschema.V1.compile_isUsingFastPath_of_table
-#print axioms Jsonschema.V1.compile_isValid_total
-#print axioms Jsonschema.V1.compile_isValidFast_iff_validates
-#print axioms Jsonschema.V1.compile_isValidJson_total
-#print axioms Jsonschema.V1.compile_isValidJsonFast_iff_validates
-#print axioms Jsonschema.V1.decodeAs_sound
-#print axioms Jsonschema.V1.decodeJsonAs_sound
-#print axioms Jsonschema.V1.decodeChecked_sound
-#print axioms Jsonschema.V1.decodeCheckedWithRegistry_sound
-
-#print axioms Jsonschema.Spec.evaluatesTo_det
-#print axioms Jsonschema.Spec.evaluatesTo_invalid_no_annots
-#print axioms Jsonschema.Spec.evaluatesTo_valid_no_errors
-#print axioms Jsonschema.Spec.validates_schemaPointer_irrel
-#print axioms Jsonschema.Spec.validates_of_value_eqv
-#print axioms Jsonschema.Spec.draft202012_iff_v1_of_selfContained
-#print axioms Jsonschema.Spec.inPlaceStep_terminates
-#print axioms Jsonschema.Spec.Guarded.of_locallyGuarded
-#print axioms Jsonschema.Spec.Guarded.of_singleton
-#print axioms Jsonschema.Eval.evalGuarded_valid_iff
-#print axioms Jsonschema.Eval.decodeValidated
-#print axioms Jsonschema.Optimize.evalFastNoAnnot_iff_validates
-#print axioms Jsonschema.Optimize.simplify_validates_iff
-#print axioms Jsonschema.Optimize.inlineLocalDefs_iff_validates
-#print axioms Jsonschema.Optimize.evalCompiled_iff_validates
-#print axioms Jsonschema.Optimize.evalCompiledJson_iff_validates
-#print axioms Jsonschema.Optimize.evalCompiled_inlineLocalDefs_iff_validates
-#print axioms Jsonschema.Optimize.evalProgram_iff_validates
-#print axioms Jsonschema.Optimize.simplifyForCompile_evalFast_eq
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_fast_iff_validates
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_inlined_iff_validates
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_table_iff_validates
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValid_sound
-#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValidJson_sound
-#print axioms Jsonschema.Optimize.evalCompiledJson_eq
-#print axioms Jsonschema.Optimize.checkJsonWF_sound
-#print axioms Jsonschema.Decimal.beqFast_iff_eqv
-#print axioms Jsonschema.Decimal.bleFast_iff_le
-#print axioms Jsonschema.Decimal.bltFast_iff_lt
-#print axioms Jsonschema.Decimal.isIntegerB_iff
-#print axioms Jsonschema.Decimal.isMultipleOfB_iff
-#print axioms Jsonschema.Decimal.pow10Mod_eq
-#print axioms Jsonschema.Value.allUniqueFast_eq_allUnique
-#print axioms Jsonschema.Value.eqvB_iff_eqv
-#print axioms Jsonschema.Theorems.validates_not_not_iff
-#print axioms Jsonschema.Theorems.validates_deMorgan_allOf_iff
-#print axioms Jsonschema.Theorems.validates_ifThenElse_iff
-#print axioms Jsonschema.Theorems.not_not_breaks_unevaluatedProperties
-#print axioms Jsonschema.Theorems.oneOf_dup_unsat
-#print axioms Jsonschema.Theorems.type_all_six_equiv_true
-#print axioms Jsonschema.Theorems.multipleOf_div_subsumes
-#print axioms Jsonschema.Theorems.validatesClosed_of_decimal_eqv
-#print axioms Jsonschema.Theorems.validatesClosed_of_obj_perm
-#print axioms Jsonschema.Theorems.SchemaQuotIn.ext
-#print axioms Jsonschema.Theorems.SchemaQuotIn.extension_injective
-#print axioms Jsonschema.Theorems.SchemaQuotIn.le_antisymm
-#print axioms Jsonschema.Theorems.SchemaQuotIn.mk_not_not_eq
-#print axioms Jsonschema.Theorems.SchemaQuotIn.mk_inlineLocalDefs_eq
-#print axioms Jsonschema.Theorems.SchemaQuot.not_congruence_unevaluatedProperties
-#print axioms Jsonschema.Theorems.TotalSchemaQuot.compl_inf
-#print axioms Jsonschema.Theorems.TotalSchemaQuot.inf_sup_left
-#print axioms Jsonschema.Theorems.TotalSchemaQuot.ite_eq_inf_sup
-#print axioms Jsonschema.Draft202012.SchemaQuot.mk_simplify_eq
-#print axioms Jsonschema.V1.SchemaQuot.mk_simplify_eq
-#print axioms Jsonschema.Draft202012.Schema.fromValue_toValue
-#print axioms Jsonschema.V1.Schema.fromValue_toValue
-#print axioms Jsonschema.DialectSchema.fromValue_toValue
-#print axioms Jsonschema.Draft202012.simplify_equiv
-#print axioms Jsonschema.V1.simplify_equiv
-#print axioms ProofTests.linkedListGuarded
-#print axioms ProofTests.autoLinkedListGuarded
-#print axioms ProofTests.autoBinaryTreeGuarded
-#print axioms ProofTests.autoLiteralRecListGuarded
-#print axioms ProofTests.literalUserSchema
-#print axioms ProofTests.literalV1EventSchema
-#print axioms ProofTests.redundantDraft_equiv_simplified
-#print axioms ProofTests.redundantV1Literal_equiv_simplified
-#print axioms ProofTests.compiled_inlinedOrder_iff
-#print axioms ProofTests.verboseA_iff_simplifiedB_202012
-#print axioms ProofTests.typedDraft202012_roundtrip
-#print axioms ProofTests.typedV1_compiled_iff
-#print axioms ProofTests.not_not_integer_equiv
-#print axioms ProofTests.not_not_linkedList_validates_iff
-#print axioms ProofTests.nested_value_eqv_uneval_example
-#print axioms ProofTests.dialect_agreement_uneval_example
-#print axioms ProofTests.non_congruence_not_not_confirmed
-#print axioms ProofTests.quot_not_not_integer_eq
-#print axioms ProofTests.quotIn_not_not_linkedList_eq
-#print axioms ProofTests.quotIn_inlinedOrder_eq
-#print axioms ProofTests.qLinkedList_compl_compl
-#print axioms ProofTests.totalQuot_deMorgan_example
-#print axioms ProofTests.quot_non_congruence_check
-#print axioms Jsonschema.Value.uniqueKeys_of_perm
-#print axioms Jsonschema.Value.checkWellFormed_iff
-#print axioms Jsonschema.Value.ofJson_toJson_eqv
-#print axioms Jsonschema.JsonPointer.parse_toString
-#print axioms Jsonschema.JsonPointer.toString_injective
-#print axioms Jsonschema.JsonPointer.fromJson?_toJson
-#print axioms Jsonschema.JsonPointer.resolve_eqv_of_eqv
-#print axioms Jsonschema.JsonPointer.resolve_of_eqv
-#print axioms Jsonschema.Uri.stripFragment_idempotent
-#print axioms Jsonschema.Unicode.checkRangesSorted_sound
-#print axioms Jsonschema.Unicode.letterRanges_sorted
-#print axioms Jsonschema.Unicode.otherRanges_sorted
-#print axioms Jsonschema.Unicode.inRanges_iff
-#print axioms Jsonschema.Spec.evaluatesTo_invalid_nonempty_errors
-#print axioms Jsonschema.Spec.evaluatesTo_errors_isEmpty_iff_valid
-#print axioms Jsonschema.Spec.validates_dialect_irrel_of_refAgree
-#print axioms Jsonschema.Spec.refDialectAgree_of_multi
-#print axioms Jsonschema.Spec.refDialectAgree_of_single
-#print axioms Jsonschema.Spec.refDialectAgree_mkRecursiveRegistry
-#print axioms Jsonschema.Spec.draft202012_iff_v1_recursive
-#print axioms Jsonschema.Spec.SchemaAnnotEquivIn.congr_obj
-#print axioms Jsonschema.Spec.SchemaAnnotEquiv.congr_obj
-#print axioms Jsonschema.Spec.SchemaAnnotEquivAll.congr_obj
-#print axioms Jsonschema.Spec.SchemaAnnotEquiv.congr_ctx
-#print axioms Jsonschema.Spec.SchemaAnnotEquivAll.congr_ctx
-#print axioms Jsonschema.Spec.SchemaAnnotEquivAll.allOf_perm
-#print axioms Jsonschema.Spec.SchemaAnnotEquivAll.anyOf_perm
-#print axioms Jsonschema.Spec.SchemaAnnotEquivAll.oneOf_perm
-#print axioms Jsonschema.Spec.SchemaAnnotEquiv.allOf_true
-#print axioms Jsonschema.Spec.SchemaAnnotEquiv.anyOf_false
-#print axioms Jsonschema.Spec.SchemaAnnotEquiv.allOf_idem
-#print axioms Jsonschema.Spec.SchemaAnnotEquiv.anyOf_idem
-#print axioms Jsonschema.Spec.SchemaAnnotEquivIn.not_not_of_noEvalAnnots
-#print axioms Jsonschema.Spec.evalFuel_emitsNoEvalAnnots
-#print axioms Jsonschema.Spec.SchemaAnnotEquiv.not_not_of_emitsNoEvalAnnots
-#print axioms Jsonschema.Spec.Guarded.of_multiResource
-#print axioms Jsonschema.Spec.Guarded.of_multiRegistry
-#print axioms Jsonschema.Theorems.validates_allOf_perm_iff
-#print axioms Jsonschema.Theorems.validates_anyOf_perm_iff
-#print axioms Jsonschema.Theorems.validates_oneOf_perm_iff
-#print axioms Jsonschema.Theorems.validates_deMorgan_allOf_uncond
-#print axioms Jsonschema.Theorems.validates_deMorgan_anyOf_uncond
-#print axioms Jsonschema.Theorems.validates_allOf_append_iff
-#print axioms Jsonschema.Theorems.validates_anyOf_append_iff
-#print axioms Jsonschema.Theorems.validates_allOf_anyOf_distrib_iff
-#print axioms Jsonschema.Theorems.validates_anyOf_allOf_distrib_iff
-#print axioms Jsonschema.Theorems.validates_allOf_false_iff
-#print axioms Jsonschema.Theorems.validates_anyOf_true_iff
-#print axioms Jsonschema.Theorems.validates_oneOf_false_iff
-#print axioms Jsonschema.Theorems.validates_oneOf_true_iff_not
-#print axioms Jsonschema.Theorems.enum_eqv_subset_subsumes
-#print axioms Jsonschema.Theorems.AnnotSchemaQuot.congr_ctx
-#print axioms Jsonschema.Theorems.AnnotSchemaQuot.properties_ne_not_not
-#print axioms ProofTests.unicode_letter_exact
-#print axioms ProofTests.linkedList_draft202012_iff_v1
-#print axioms ProofTests.binaryTree_draft202012_iff_v1
-#print axioms ProofTests.annotQuot_not_not_int_in_unevalProps
-#print axioms ProofTests.annotQuot_strict_refinement
-#print axioms ProofTests.enum_eqv_subset_example
-#print axioms ProofTests.autoNestedGuarded
-#print axioms ProofTests.multiGoalGuarded
-#print axioms ProofTests.totalRootIdSchema
-#print axioms ProofTests.multiResourceGuarded
-#print axioms ProofTests.unevalNested_certified_uses_fastPath
-#print axioms ProofTests.literalUser_compile_isValidFast_iff
--- Regression checks from final adversarial audit:
 -- 1. Lone high surrogate immediately followed by braced `\u{...}` compiles cleanly (no hex parse error).
 #guard (Regex.compile "\\uD800\\u{61}").isOk == true
 #guard (Regex.compile "[\\uD800\\u{61}]").isOk == true
@@ -1623,9 +1425,168 @@ def unsortedJsonObj : Lean.Json :=
         | .error (.runtimeError _) => true
         | _ => false)
 
-#print axioms Jsonschema.Optimize.JsonWF_toJson
-#print axioms Jsonschema.Optimize.JsonWF_mkObj
-#print axioms Jsonschema.Optimize.simplifyForCompile_validates_iff
-#print axioms ProofTests.literalRecList_compile_isValidFast_iff
+-- Compile-time `draft202012%` and `v1%` literals must reject invalid schemas with exact JSON Pointer diagnostics.
+
+/--
+error: invalid Draft 2020-12 JSON Schema: at '#/multipleOf': 'multipleOf' must be strictly greater than 0, got 0
+-/
+#guard_msgs in
+example : Draft202012.Schema := draft202012% r#"{"multipleOf": 0}"#
+
+/--
+error: invalid Draft 2020-12 JSON Schema: at '#/allOf': 'allOf' must be a non-empty array of schemas
+-/
+#guard_msgs in
+example : Draft202012.Schema := draft202012% r#"{"allOf": []}"#
+
+/--
+error: invalid Draft 2020-12 JSON Schema: at '#/pattern': invalid ECMA-262 regex '[unclosed': unterminated character class
+-/
+#guard_msgs in
+example : Draft202012.Schema := draft202012% r#"{"pattern": "[unclosed"}"#
+
+/--
+error: invalid Draft 2020-12 JSON Schema: at '#/required': string array must have unique items
+-/
+#guard_msgs in
+example : Draft202012.Schema := draft202012% r#"{"required": ["a", "a"]}"#
+
+/--
+error: invalid JSON Schema v1: at '#/$id': v1 '$id' must not contain '#': 'https://example.com/a#'
+-/
+#guard_msgs in
+example : V1.Schema := v1% r#"{"$id": "https://example.com/a#"}"#
+
+/--
+error: invalid JSON Schema v1: at '#/$dynamicRef': invalid v1 '$dynamicRef' 'https://example.com/#foo'
+-/
+#guard_msgs in
+example : V1.Schema := v1% r#"{"$dynamicRef": "https://example.com/#foo"}"#
+
+/-! ### 9. Headline `#guard_msgs` Axiom Pins & Whole-Library Environment Audit -/
+
+/--
+info: 'Jsonschema.Spec.evaluatesTo_det' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.evaluatesTo_det
+
+/--
+info: 'Jsonschema.Optimize.CompiledValidator.fromValidator_isValidFast_iff_validates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValidFast_iff_validates
+
+/--
+info: 'Jsonschema.Optimize.CompiledValidator.fromValidator_isValidJsonFast_iff_validates' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Optimize.CompiledValidator.fromValidator_isValidJsonFast_iff_validates
+
+/--
+info: 'Jsonschema.Draft202012.compile_isValidJson_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Draft202012.compile_isValidJson_sound
+
+/--
+info: 'Jsonschema.V1.compile_isValidJson_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.V1.compile_isValidJson_sound
+
+/--
+info: 'Jsonschema.Draft202012.Schema.fromValue_toValue' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Draft202012.Schema.fromValue_toValue
+
+/--
+info: 'Jsonschema.V1.Schema.fromValue_toValue' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.V1.Schema.fromValue_toValue
+
+/--
+info: 'Jsonschema.Optimize.evalProgram_iff_validates' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Optimize.evalProgram_iff_validates
+
+/--
+info: 'Jsonschema.Theorems.TotalSchemaQuot.compl_inf' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Theorems.TotalSchemaQuot.compl_inf
+
+/--
+info: 'Jsonschema.Theorems.AnnotSchemaQuot.congr_ctx' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Theorems.AnnotSchemaQuot.congr_ctx
+
+/--
+info: 'Jsonschema.Spec.draft202012_iff_v1_recursive' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_iff_v1_recursive
+
+-- Exhaustive compile-time environment audit: inspects EVERY declaration across ALL `Jsonschema.*`
+-- modules AND `ProofTests` itself using `Lean.collectAxioms`, verifying:
+--   1. Only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) are ever used.
+--   2. Zero custom axioms are declared.
+--   3. Zero `unsafe`, `@[extern]`, or `@[implemented_by]` declarations exist (outside Lean's
+--      compiler-generated `<Inductive>.ctorIdx` helpers).
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let allowed : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
+  let isAutoCtorIdx (n : Name) : Bool :=
+    match n with
+    | .str (.str ind "ctorIdx") "_impl" =>
+        match env.find? ind with | some (.inductInfo _) => true | _ => false
+    | .str ind "ctorIdx" =>
+        match env.find? ind with | some (.inductInfo _) => true | _ => false
+    | _ => false
+  let mut auditedMods : Nat := 0
+  let mut auditedDecls : Nat := 0
+  let mut failures : Array String := #[]
+  let checkDecl (declName : Name) (cinfo : ConstantInfo) : CommandElabM (Array String) := do
+    let mut errs : Array String := #[]
+    if cinfo matches .axiomInfo _ then
+      errs := errs.push s!"custom declaration of axiom kind: {declName}"
+    if cinfo.isUnsafe && !isAutoCtorIdx declName then
+      errs := errs.push s!"unexpected non-safe declaration: {declName}"
+    if Lean.isExtern env declName then
+      errs := errs.push s!"unexpected external FFI declaration: {declName}"
+    if let some impl := Lean.Compiler.getImplementedBy? env declName then
+      if !(isAutoCtorIdx declName && isAutoCtorIdx impl) then
+        errs := errs.push s!"unexpected implementation override: {declName} -> {impl}"
+    let axs ← Lean.collectAxioms declName
+    let extra := axs.filter (!allowed.contains ·)
+    if !extra.isEmpty then
+      errs := errs.push s!"{declName} uses non-standard axioms: {extra.toList}"
+    return errs
+  for i in [:env.header.moduleNames.size] do
+    let modName := env.header.moduleNames[i]!
+    if modName == `Jsonschema || (`Jsonschema).isPrefixOf modName then
+      auditedMods := auditedMods + 1
+      for declName in env.header.moduleData[i]!.constNames do
+        if let some cinfo := env.find? declName then
+          auditedDecls := auditedDecls + 1
+          let errs ← checkDecl declName cinfo
+          failures := failures ++ errs
+  for (declName, cinfo) in env.constants.map₂ do
+    auditedDecls := auditedDecls + 1
+    let errs ← checkDecl declName cinfo
+    failures := failures ++ errs
+  if auditedMods < 35 || auditedDecls < 10000 then
+    throwError m!"whole-library audit covered unexpectedly few targets: {auditedMods} modules, {auditedDecls} declarations"
+  if !failures.isEmpty then
+    throwError m!"whole-library audit failed with {failures.size} issue(s):\n{"\n".intercalate (failures[:25].toArray.toList)}"
 
 end ProofTests
