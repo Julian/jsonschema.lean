@@ -64,8 +64,12 @@ Features
   quotient types ``SchemaQuotIn``, ``SchemaQuot``, ``TotalSchemaQuot`` (with
   full Boolean algebra structure), ``Draft202012.SchemaQuot``, and
   ``V1.SchemaQuot``, plus optional **Mathlib**, **Cslib**, and **Plausible**
-  ecosystem bridges in the separate ``interop/`` subpackage (keeping core
-  ``Jsonschema`` zero-dependency and Lean 4.37 ``module``-clean).
+  ecosystem bridges in the separate ``interop/`` subpackage (including
+  ``JsonschemaInterop.Plausible`` for ``hypothesis-jsonschema``-style
+  schema-directed data generation, recursive valid schema generation,
+  proof-carrying ``SampleableExt`` / ``Shrinkable`` instances, and formal
+  generator soundness proofs, while keeping core ``Jsonschema``
+  zero-dependency and Lean 4.37 ``module``-clean).
 * **Multi-tier formally verified optimizer, node-table IR &** ``$ref`` **inlining**:
   machine-checked equivalence theorems across all fast tiers:
   annotation elision (``evalFastNoAnnot_iff_validates``), algebraic & bound
