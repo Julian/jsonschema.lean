@@ -4,7 +4,7 @@ public import JsonschemaInterop
 public import Mathlib.Tactic.NormNum
 
 /-!
-# Interop Proof Tests & Axiom Audit (`Mathlib` + `Cslib`)
+# Interop Proof Tests & Axiom Audit (`Mathlib` + `Cslib` + `Plausible`)
 
 Verifies at compile time that:
 1. `JsonschemaInterop.Mathlib` provides diamond-free `BooleanAlgebra` (on `TotalSchemaQuot`,
@@ -20,7 +20,12 @@ Verifies at compile time that:
    and finite-state converse), `Acceptor`, complete `Language.IsRegular` (including `type: "string"`,
    `oneOf`, `if`/`then`/`else`), and pure-regular `Regex.Pattern` compiled via Cslib's Thompson
    construction `RegularExpression.toEpsilonNA`.
-3. `#print axioms` confirms ALL interop theorems depend ONLY on standard Lean axioms
+3. `JsonschemaInterop.Plausible` (`PlausibleBridge`) provides diamond-free `Arbitrary`,
+   `ArbitraryFueled`, `Shrinkable`, and `SampleableExt` instances across core types, recursive
+   schemas, and guarded `Draft202012.ValidatesClosed` / `V1.ValidatesClosed` subtypes, plus formal
+   soundness theorems for numeric grid bounds, regex synthesis, `fromSchema`, `fromV1Schema`,
+   `fromCoreSchema`, and `fromSchemaJson`.
+4. `#print axioms` confirms ALL interop theorems depend ONLY on standard Lean axioms
    (`[propext, Classical.choice, Quot.sound]`).
 -/
 
@@ -30,9 +35,9 @@ namespace InteropTests
 
 open Jsonschema Jsonschema.Referencing Jsonschema.Spec Jsonschema.Eval
 open Jsonschema.Optimize Jsonschema.Theorems
-open JsonschemaInterop.Mathlib JsonschemaInterop.CslibBridge
+open JsonschemaInterop.Mathlib JsonschemaInterop.CslibBridge JsonschemaInterop.PlausibleBridge
 open scoped JsonschemaInterop.CslibBridge
-open Cslib Cslib.Automata Cslib.Logic
+open Cslib Cslib.Automata Cslib.Logic Plausible
 
 /-! ### 1. Mathlib `BooleanAlgebra`, `Draft202012TotalQuot`, `V1TotalQuot`, `Decimal.toRat`, `Fintype`, & Cantor Tests -/
 
@@ -271,7 +276,75 @@ theorem cslib_digits1to3_matchStep_iff_epsilonNA (s : String)
     (by simp [digits1to3Pattern, patternToRegularExpression?, charAtomsToRegularExpression?])
     s hsize _ (Nat.le_refl _)
 
-/-! ### 3. Formal Axiom Audit (Must show ONLY `[propext, Classical.choice, Quot.sound]`) -/
+/-! ### 3. Plausible Bridge Typeclass Synthesis & Soundness Smoke Tests -/
+
+/-- Check diamond-free `Arbitrary` / `Shrinkable` synthesis across all core data and schema types. -/
+example : Arbitrary Decimal := inferInstance
+example : Shrinkable Decimal := inferInstance
+example : Arbitrary PosDecimal := inferInstance
+example : Shrinkable PosDecimal := inferInstance
+example : Arbitrary SimpleType := inferInstance
+example : Shrinkable SimpleType := inferInstance
+example : Arbitrary TypeConstraint := inferInstance
+example : Shrinkable TypeConstraint := inferInstance
+example : Arbitrary UniqueStrings := inferInstance
+example : Shrinkable UniqueStrings := inferInstance
+example : Arbitrary RegexPattern := inferInstance
+example : Shrinkable RegexPattern := inferInstance
+example : Arbitrary JsonPointer := inferInstance
+example : Shrinkable JsonPointer := inferInstance
+example : Arbitrary UriRef := inferInstance
+example : Shrinkable UriRef := inferInstance
+example : Arbitrary Uri := inferInstance
+example : Shrinkable Uri := inferInstance
+example : Arbitrary Draft202012Id := inferInstance
+example : Arbitrary Draft202012Anchor := inferInstance
+example : Arbitrary V1Id := inferInstance
+example : Arbitrary V1SchemaUri := inferInstance
+example : Arbitrary V1Anchor := inferInstance
+example : Arbitrary V1DynamicRef := inferInstance
+example : Arbitrary Value := inferInstance
+example : Shrinkable Value := inferInstance
+example : Arbitrary Draft202012.Schema := inferInstance
+example : Shrinkable Draft202012.Schema := inferInstance
+example : Arbitrary V1.Schema := inferInstance
+example : Shrinkable V1.Schema := inferInstance
+example : Arbitrary Schema := inferInstance
+example : Shrinkable Schema := inferInstance
+
+/-- Check `SampleableExt` & `Shrinkable` synthesis for guarded `Draft202012.ValidatesClosed` and
+`V1.ValidatesClosed` subtypes (no manual cast needed!). -/
+def sampleGuarded2020 : Draft202012.Schema := draft202012% r#"{"type": "integer", "minimum": 0}"#
+instance : HasGuarded Registry.empty Draft202012.defaultCtx sampleGuarded2020.toCore := ⟨by jsonschema_wf⟩
+example : SampleableExt { v : Value // Draft202012.ValidatesClosed sampleGuarded2020 v } := inferInstance
+example : Shrinkable { v : Value // Draft202012.ValidatesClosed sampleGuarded2020 v } := inferInstance
+
+def sampleGuardedV1 : V1.Schema := v1% r#"{"type": "string", "minLength": 1}"#
+instance : HasGuarded Registry.empty V1.defaultCtx sampleGuardedV1.toCore := ⟨by jsonschema_wf⟩
+example : SampleableExt { v : Value // V1.ValidatesClosed sampleGuardedV1 v } := inferInstance
+example : Shrinkable { v : Value // V1.ValidatesClosed sampleGuardedV1 v } := inferInstance
+
+/-- Soundness instantiation: every `Value` in the support of `fromSchema` satisfies `Spec.Validates`. -/
+theorem plausible_fromSchema_sound_example (s : Draft202012.Schema) (v : Value)
+    (h : GenProduces (fromSchema s) v) :
+    let val := Draft202012.validator s
+    Spec.Validates val.registry val.rootCtx val.rootResource.schema v :=
+  fromSchema_sound s Draft202012.defaultRegistry 16 v h
+
+/-- Soundness instantiation on `V1.Schema`: every `Value` in the support of `fromV1Schema` satisfies `Spec.Validates`. -/
+theorem plausible_fromV1Schema_sound_example (s : V1.Schema) (v : Value)
+    (h : GenProduces (fromV1Schema s) v) :
+    let val := V1.validator s
+    Spec.Validates val.registry val.rootCtx val.rootResource.schema v :=
+  fromV1Schema_sound s V1.defaultRegistry 16 v h
+
+/-- Unfiltered constructive soundness instantiation on `genForSimpleType`. -/
+theorem plausible_genForSimpleType_int_example (v : Value)
+    (h : GenProduces (genForSimpleType .integer) v) :
+    SimpleType.integer.matchesProp v :=
+  genForSimpleType_sound .integer v h
+
+/-! ### 4. Formal Axiom Audit (Must show ONLY `[propext, Classical.choice, Quot.sound]`) -/
 
 #print axioms JsonschemaInterop.Mathlib.totalSchemaQuotExtensionHom_injective
 #print axioms JsonschemaInterop.Mathlib.symmDiff_eq_xor
@@ -336,5 +409,18 @@ theorem cslib_digits1to3_matchStep_iff_epsilonNA (s : String)
 #print axioms InteropTests.cslib_pureRegex_isRegular
 #print axioms InteropTests.cslib_pureRegex_unanchored_isRegular
 #print axioms InteropTests.cslib_digits1to3_matchStep_iff_epsilonNA
+#print axioms JsonschemaInterop.PlausibleBridge.lowerIndexBound_sound
+#print axioms JsonschemaInterop.PlausibleBridge.upperIndexBound_sound
+#print axioms JsonschemaInterop.PlausibleBridge.genStringOfLen_sound
+#print axioms JsonschemaInterop.PlausibleBridge.genStringForRegex_sound
+#print axioms JsonschemaInterop.PlausibleBridge.fromCompiledValidator_sound
+#print axioms JsonschemaInterop.PlausibleBridge.fromCoreSchema_sound
+#print axioms JsonschemaInterop.PlausibleBridge.fromSchema_sound
+#print axioms JsonschemaInterop.PlausibleBridge.fromV1Schema_sound
+#print axioms JsonschemaInterop.PlausibleBridge.fromSchemaJson_sound
+#print axioms JsonschemaInterop.PlausibleBridge.genForSimpleType_sound
+#print axioms InteropTests.plausible_fromSchema_sound_example
+#print axioms InteropTests.plausible_fromV1Schema_sound_example
+#print axioms InteropTests.plausible_genForSimpleType_int_example
 
 end InteropTests
