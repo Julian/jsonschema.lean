@@ -4,7 +4,6 @@ description = "Formally verified, high-performance pure Lean 4 JSON Schema valid
 license = "MIT"
 licenseFiles = ["COPYING"]
 keywords = ["json-schema", "json", "validation", "formal-verification"]
-readmeFile = "README.rst"
 defaultTargets = ["Jsonschema"]
 testDriver = "jsonschema_suite"
 
