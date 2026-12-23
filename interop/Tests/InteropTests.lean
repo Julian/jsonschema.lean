@@ -78,11 +78,11 @@ theorem mathlib_himp_example :
 
 /-- Strictly typed `Draft202012TotalQuot` supports Mathlib `BooleanAlgebra` directly! -/
 def d2020Int : Draft202012TotalQuot :=
-  Draft202012TotalQuot.mk (Draft202012TotalSchema.ofGuarded (draft202012% r#"{"type": "integer"}"#)
+  Draft202012TotalQuot.mk (Draft202012TotalSchema.ofGuarded (draft202012% integer)
     (by simp [Draft202012.Schema.toCore_obj_unfold, Draft202012.Schema.toCoreObj, Schema.noRootId]))
 
 def d2020Str : Draft202012TotalQuot :=
-  Draft202012TotalQuot.mk (Draft202012TotalSchema.ofGuarded (draft202012% r#"{"type": "string"}"#)
+  Draft202012TotalQuot.mk (Draft202012TotalSchema.ofGuarded (draft202012% string)
     (by simp [Draft202012.Schema.toCore_obj_unfold, Draft202012.Schema.toCoreObj, Schema.noRootId]))
 
 theorem mathlib_draft202012_deMorgan :
@@ -91,7 +91,7 @@ theorem mathlib_draft202012_deMorgan :
 
 /-- Strictly typed `V1TotalQuot` supports Mathlib `BooleanAlgebra` directly! -/
 def v1Int : V1TotalQuot :=
-  V1TotalQuot.mk (V1TotalSchema.ofGuarded (v1% r#"{"type": "integer"}"#)
+  V1TotalQuot.mk (V1TotalSchema.ofGuarded (v1% integer)
     (by simp [V1.Schema.toCore_obj_unfold, V1.Schema.toCoreObj, Schema.noRootId]))
 
 theorem mathlib_v1_double_compl :
@@ -324,12 +324,12 @@ example : Shrinkable Schema := inferInstance
 
 /-- Check `SampleableExt` & `Shrinkable` synthesis for guarded `Draft202012.ValidatesClosed` and
 `V1.ValidatesClosed` subtypes (no manual cast needed!). -/
-def sampleGuarded2020 : Draft202012.Schema := draft202012% r#"{"type": "integer", "minimum": 0}"#
+def sampleGuarded2020 : Draft202012.Schema := schema% integer { ≥ 0 }
 instance : HasGuarded Registry.empty Draft202012.defaultCtx sampleGuarded2020.toCore := ⟨by jsonschema_wf⟩
 example : SampleableExt { v : Value // Draft202012.ValidatesClosed sampleGuarded2020 v } := inferInstance
 example : Shrinkable { v : Value // Draft202012.ValidatesClosed sampleGuarded2020 v } := inferInstance
 
-def sampleGuardedV1 : V1.Schema := v1% r#"{"type": "string", "minLength": 1}"#
+def sampleGuardedV1 : V1.Schema := schema% string { minLength 1 }
 instance : HasGuarded Registry.empty V1.defaultCtx sampleGuardedV1.toCore := ⟨by jsonschema_wf⟩
 example : SampleableExt { v : Value // V1.ValidatesClosed sampleGuardedV1 v } := inferInstance
 example : Shrinkable { v : Value // V1.ValidatesClosed sampleGuardedV1 v } := inferInstance

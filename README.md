@@ -13,11 +13,10 @@ import Jsonschema
 open Jsonschema Jsonschema.Referencing Jsonschema.Spec Jsonschema.Eval
 open Jsonschema.Optimize Jsonschema.Theorems
 
-def userSchema : Draft202012.Schema := draft202012% r#"{
-  "type": "object",
-  "properties": { "age": { "type": "integer", "minimum": 0 } },
-  "required": ["age"]
-}"#
+def userSchema : Draft202012.Schema := schema%
+  object {
+    age : integer { ≥ 0 }
+  }
 
 def validateExample : Except String Bool := do
   let instanceJson ← Lean.Json.parse "{\"age\": 42}"

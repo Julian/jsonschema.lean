@@ -14,23 +14,20 @@ def checkJsonExample : Except String Bool := do
   let validator := Draft202012.compile schema
   validator.isValidJson instanceJson
 
-/-! ### 2. Compile-Time Schema Literals (`draft202012%` / `v1%`) & Typed Decoding -/
+/-! ### 2. Compile-Time Schema DSL (`schema%` / `draft202012%` / `v1%`) & Typed Decoding -/
 
 structure Person where
   name : String
   age : Nat
   deriving Repr, DecidableEq, Lean.FromJson
 
-/-- Parsed and strictly validated at Lean compile time into a typed `Draft202012.Schema`! -/
-def personSchema : Draft202012.Schema := draft202012% r#"{
-  "type": "object",
-  "properties": {
-    "name": { "type": "string", "minLength": 1 },
-    "age": { "type": "integer", "minimum": 0 }
-  },
-  "required": ["name", "age"],
-  "additionalProperties": false
-}"#
+/-- Validated at Lean compile time into a typed `Draft202012.Schema`! -/
+def personSchema : Draft202012.Schema := schema%
+  object {
+    name : string { minLength 1 }
+    age  : integer { ≥ 0 }
+    closed
+  }
 
 instance : HasDraft202012Schema Person where
   schema := personSchema
@@ -41,11 +38,8 @@ def decodePerson (j : Lean.Json) : Except DecodeError Person :=
 
 /-! ### 3. Proof-Carrying Validation & Decoding (Automatic `jsonschema_wf`) -/
 
-def positiveEvenSchema : Draft202012.Schema := draft202012% r#"{
-  "type": "integer",
-  "minimum": 2,
-  "multipleOf": 2
-}"#
+def positiveEvenSchema : Draft202012.Schema := schema%
+  integer { ≥ 2, multipleOf 2 }
 
 /-- Proof-carrying validation & decoding into `ValidatedJson` — `jsonschema_wf` discharges
 termination automatically on `Draft202012.Schema`! -/
@@ -61,14 +55,11 @@ def personCertified :
 
 /-- Guarded recursive Draft 2020-12 schema compiled once into a `CertifiedCompiledValidator`
 via `compileCertifiedRec` (discharged automatically by `jsonschema_wf`!). -/
-def intListSchema : Draft202012.Schema := draft202012% r##"{
-  "type": "object",
-  "properties": {
-    "head": { "type": "integer" },
-    "tail": { "$ref": "#" }
-  },
-  "required": ["head"]
-}"##
+def intListSchema : Draft202012.Schema := schema%
+  object {
+    head  : integer
+    tail? : ref "#"
+  }
 
 def intListCertified :
     CertifiedCompiledValidator (Draft202012.singletonRegistry "" intListSchema)
@@ -82,13 +73,13 @@ theorem personSchema_roundtrip :
     Draft202012.fromValue personSchema.toValue = .ok personSchema :=
   Draft202012.Schema.fromValue_toValue personSchema
 
-def redundantV1Schema : V1.Schema := v1% r#"{
-  "type": "integer",
-  "minimum": 0,
-  "exclusiveMinimum": 5,
-  "minLength": 10,
-  "allOf": [true]
-}"#
+def redundantV1Schema : V1.Schema := schema%
+  integer {
+    minimum 0
+    exclusiveMinimum 5
+    minLength 10
+    allOf [true]
+  }
 
 /-- Type-preserving `V1.simplify` returns a strictly typed `V1.Schema` with unconditional `V1.SchemaEquiv`! -/
 theorem redundantV1_equiv_simplified :

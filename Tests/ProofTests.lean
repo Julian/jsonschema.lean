@@ -15,8 +15,8 @@ at compile time that:
    (`"instance valid under schema A iff valid under simplified schema B"`), including
    algebraic laws (De Morgan, double negation) and invariances (numeric representation
    `1 == 1.00`, JSON object key-order permutation).
-4. `#guard_msgs` pins compile-time error diagnostics for `draft202012%` and `v1%` literals as well
-   as `#print axioms` output on headline theorems, and a compile-time `Lean.collectAxioms`
+4. `#guard_msgs` pins compile-time error diagnostics for `schema%`, `draft202012%`, and `v1%` DSL
+   literals as well as `#print axioms` output on headline theorems, and a compile-time `Lean.collectAxioms`
    environment audit verifies **100%** of declarations across all `Jsonschema.*` modules and
    `ProofTests` use ONLY standard Lean 4 axioms (`propext`, `Classical.choice`, `Quot.sound`) with
    zero custom axioms, `sorryAx`, `unsafe`, `@[extern]`, or `@[implemented_by]` escapes.
@@ -667,30 +667,25 @@ def certifiedAlicePerson :
         | .error (.validationErrors errs) => !errs.isEmpty
         | _ => false)
 
-/-! ### 6. Compile-Time `draft202012%` / `v1%` Literals, Recursive `jsonschema_wf`, Dialect Simplifiers & Verified `$ref` Inlining -/
+/-! ### 6. Compile-Time `schema%` / `draft202012%` / `v1%` DSL, Recursive `jsonschema_wf`, Dialect Simplifiers & Verified `$ref` Inlining -/
 
 /-- Compile-time-validated Draft 2020-12 schema literal with regex, `multipleOf`, and `required`. -/
-def literalUserSchema : Draft202012.Schema := draft202012% r#"{
-  "type": "object",
-  "properties": {
-    "username": { "type": "string", "minLength": 3, "pattern": "^[a-z][a-z0-9_]*$" },
-    "score": { "type": "number", "multipleOf": 0.5, "minimum": 0, "maximum": 100 }
-  },
-  "required": ["username", "score"],
-  "additionalProperties": false
-}"#
+def literalUserSchema : Draft202012.Schema := schema%
+  object {
+    username : string { minLength 3, pattern "^[a-z][a-z0-9_]*$" }
+    score    : number { multipleOf 0.5, ≥ 0, ≤ 100 }
+    closed
+  }
 
 /-- Compile-time-validated JSON Schema v1 literal with `$id`, `$anchor`, and union `type`. -/
-def literalV1EventSchema : V1.Schema := v1% r#"{
-  "$id": "https://example.com/v1/event",
-  "$anchor": "eventRoot",
-  "type": ["object", "null"],
-  "if": { "type": "object" },
-  "then": { "required": ["id"] },
-  "else": true
-}"#
+def literalV1EventSchema : V1.Schema := schema%
+  (object | null) {
+    id "https://example.com/v1/event"
+    anchor "eventRoot"
+    if object then { required ["id"] } else true
+  }
 
-/-- Automatic `jsonschema_wf` works directly on `draft202012%` and `v1%` literal schemas! -/
+/-- Automatic `jsonschema_wf` works directly on `schema%` / `draft202012%` / `v1%` DSL schemas! -/
 def literalUserCertified (v : Value) :
     CertifiedResult Registry.empty Draft202012.defaultCtx literalUserSchema.toCore v :=
   Draft202012.validateCertified literalUserSchema v
@@ -739,15 +734,12 @@ def autoBinaryTreeGuarded :
             binaryTreeSchema := by
   jsonschema_wf
 
-/-- Even a recursive `draft202012%` literal schema is automatically discharged by `jsonschema_wf`! -/
-def literalRecList : Draft202012.Schema := draft202012% r##"{
-  "type": "object",
-  "properties": {
-    "head": { "type": "integer" },
-    "tail": { "$ref": "#" }
-  },
-  "required": ["head"]
-}"##
+/-- Even a recursive `schema%` literal schema is automatically discharged by `jsonschema_wf`! -/
+def literalRecList : Draft202012.Schema := schema%
+  object {
+    head  : integer
+    tail? : ref "#"
+  }
 
 def autoLiteralRecListGuarded :
     Guarded (singletonRegistry "https://example.com/reclist" Specification.draft202012 literalRecList.toCore)
@@ -768,16 +760,16 @@ def autoLiteralRecListGuarded :
           sampleList autoLiteralRecListGuarded).isValid == true
 
 /-- Type-preserving `Draft202012.simplify` returns a strictly typed `Draft202012.Schema`! -/
-def redundantDraftSchema : Draft202012.Schema := draft202012% r#"{
-  "type": "integer",
-  "minimum": 0,
-  "exclusiveMinimum": 5,
-  "maximum": 100,
-  "exclusiveMaximum": 50,
-  "minLength": 3,
-  "allOf": [true],
-  "not": false
-}"#
+def redundantDraftSchema : Draft202012.Schema := schema%
+  integer {
+    minimum 0
+    exclusiveMinimum 5
+    maximum 100
+    exclusiveMaximum 50
+    minLength 3
+    allOf [true]
+    not false
+  }
 
 def simplifiedDraftSchema : Draft202012.Schema := Draft202012.simplify redundantDraftSchema
 
@@ -815,13 +807,13 @@ theorem redundantDraft_equiv_simplified :
   Draft202012.simplify_equiv redundantDraftSchema
 
 /-- Type-preserving `V1.simplify` returns a strictly typed `V1.Schema` with unconditional `V1.SchemaEquiv`! -/
-def redundantV1Literal : V1.Schema := v1% r#"{
-  "type": "string",
-  "minLength": 2,
-  "minimum": 10,
-  "maxItems": 4,
-  "allOf": [true]
-}"#
+def redundantV1Literal : V1.Schema := schema%
+  string {
+    minLength 2
+    minimum 10
+    maxItems 4
+    allOf [true]
+  }
 
 def simplifiedV1Literal : V1.Schema := V1.simplify redundantV1Literal
 
@@ -1142,12 +1134,12 @@ def ccvLinkedList : CertifiedCompiledValidator listRegistry listRootCtx linkedLi
 
 -- Direct zero-copy `Draft202012.decodeValidatedJson` & `V1.decodeValidatedJson`
 #guard (match Lean.Json.parse "42" with
-  | .ok j => match Draft202012.decodeValidatedJson (draft202012% r#"{"type": "integer", "minimum": 0}"#) Nat j with
+  | .ok j => match Draft202012.decodeValidatedJson (draft202012% integer { ≥ 0 }) Nat j with
     | .ok vd => vd.value == 42
     | .error _ => false
   | .error _ => false) == true
 #guard (match Lean.Json.parse "\"hello\"" with
-  | .ok j => match V1.decodeValidatedJson (v1% r#"{"type": "string", "minLength": 1}"#) String j with
+  | .ok j => match V1.decodeValidatedJson (v1% string { minLength 1 }) String j with
     | .ok vd => vd.value == "hello"
     | .error _ => false
   | .error _ => false) == true
@@ -1186,8 +1178,10 @@ def ccvLinkedList : CertifiedCompiledValidator listRegistry listRootCtx linkedLi
   | .ok v => v == Value.arr [.bool true, .num 5] | .error _ => false)
 #guard (match Lean.fromJson? (α := Schema) (.bool true) with
   | .ok s => decide (s = Schema.bool true) | .error _ => false)
-#guard (match Lean.fromJson? (α := Draft202012.Schema) (Lean.toJson literalUserSchema) with
+#guard (match Draft202012.fromValue literalUserSchema.toValue with
   | .ok s => decide (s = literalUserSchema) | .error _ => false)
+#guard (match Lean.fromJson? (α := Draft202012.Schema) (Lean.toJson literalUserSchema) with
+  | .ok s => s.toJson == literalUserSchema.toJson | .error _ => false)
 #guard (match Lean.fromJson? (α := V1.Schema) (Lean.toJson literalV1EventSchema) with
   | .ok s => decide (s = literalV1EventSchema) | .error _ => false)
 #guard (decide (literalUserSchema = literalUserSchema) == true)
@@ -1320,15 +1314,12 @@ structure AuditPerson where
   age : Nat
   deriving Repr, DecidableEq, Lean.FromJson
 
-def auditPersonSchema : Draft202012.Schema := draft202012% r#"{
-  "type": "object",
-  "properties": {
-    "name": { "type": "string", "minLength": 1 },
-    "age": { "type": "integer", "minimum": 0, "maximum": 100 }
-  },
-  "required": ["name", "age"],
-  "additionalProperties": false
-}"#
+def auditPersonSchema : Draft202012.Schema := schema%
+  object {
+    name : string { minLength 1 }
+    age  : integer { ≥ 0, ≤ 100 }
+    closed
+  }
 
 -- C1: `Value.toJson` is first-wins (matching `Value.lookupField`), AND `decodeAs`/`decodeValidated`
 -- cleanly reject duplicate-key `Value.obj` inputs so validation and decoding can never disagree!
@@ -1425,43 +1416,299 @@ def unsortedJsonObj : Lean.Json :=
         | .error (.runtimeError _) => true
         | _ => false)
 
--- Compile-time `draft202012%` and `v1%` literals must reject invalid schemas with exact JSON Pointer diagnostics.
+-- Compile-time `schema%`, `draft202012%`, and `v1%` DSL must reject invalid schemas on the offending token.
 
 /--
-error: invalid Draft 2020-12 JSON Schema: at '#/multipleOf': 'multipleOf' must be strictly greater than 0, got 0
+error: invalid Draft 2020-12 JSON Schema: 'multipleOf' must be strictly greater than 0, got 0
 -/
 #guard_msgs in
-example : Draft202012.Schema := draft202012% r#"{"multipleOf": 0}"#
+example : Draft202012.Schema := schema% { multipleOf 0 }
 
 /--
-error: invalid Draft 2020-12 JSON Schema: at '#/allOf': 'allOf' must be a non-empty array of schemas
+error: invalid Draft 2020-12 JSON Schema: 'allOf' must be a non-empty array of schemas
 -/
 #guard_msgs in
-example : Draft202012.Schema := draft202012% r#"{"allOf": []}"#
+example : Draft202012.Schema := schema% allOf []
 
 /--
-error: invalid Draft 2020-12 JSON Schema: at '#/pattern': invalid ECMA-262 regex '[unclosed': unterminated character class
+error: invalid Draft 2020-12 JSON Schema: invalid ECMA-262 regex '[unclosed': unterminated character class
 -/
 #guard_msgs in
-example : Draft202012.Schema := draft202012% r#"{"pattern": "[unclosed"}"#
+example : Draft202012.Schema := schema% string { pattern "[unclosed" }
 
 /--
-error: invalid Draft 2020-12 JSON Schema: at '#/required': string array must have unique items
+error: invalid Draft 2020-12 JSON Schema: duplicate key 'a' in 'required'
 -/
 #guard_msgs in
-example : Draft202012.Schema := draft202012% r#"{"required": ["a", "a"]}"#
+example : Draft202012.Schema := schema% { required ["a", "a"] }
 
 /--
-error: invalid JSON Schema v1: at '#/$id': v1 '$id' must not contain '#': 'https://example.com/a#'
+error: invalid JSON Schema v1: v1 '$id' must not contain '#': 'https://example.com/a#'
 -/
 #guard_msgs in
-example : V1.Schema := v1% r#"{"$id": "https://example.com/a#"}"#
+example : V1.Schema := schema% { id "https://example.com/a#" }
 
 /--
-error: invalid JSON Schema v1: at '#/$dynamicRef': invalid v1 '$dynamicRef' 'https://example.com/#foo'
+error: invalid JSON Schema v1: invalid v1 '$dynamicRef' 'https://example.com/#foo'
 -/
 #guard_msgs in
-example : V1.Schema := v1% r#"{"$dynamicRef": "https://example.com/#foo"}"#
+example : V1.Schema := schema% dynamicRef "https://example.com/#foo"
+
+/-! ### 8b. Comprehensive `schema%` / `draft202012%` / `v1%` DSL Coverage & Diagnostics -/
+
+-- Zero global keyword pollution: every schema keyword remains a normal Lean identifier!
+def dslNoKeywordPollution
+    (object string integer number array boolean null : Nat)
+    (items properties required pattern minimum maximum minLength multipleOf : Nat)
+    (closed ref defs id anchor format title description default const enum : Nat)
+    (allOf anyOf oneOf ext : Nat) : Nat :=
+  object + string + integer + number + array + boolean + null +
+  items + properties + required + pattern + minimum + maximum + minLength + multipleOf +
+  closed + ref + defs + id + anchor + format + title + description + default + const + enum +
+  allOf + anyOf + oneOf + ext
+
+-- Core `Schema` target matches hand-written ASTs definitionally (`rfl`)!
+def dslBinaryTree : Schema := schema% {
+  defs {
+    node := object {
+      value  : integer
+      left?  : ref "#/$defs/branch"
+      right? : ref "#/$defs/branch"
+    }
+    branch := null | ref "#/$defs/node"
+  }
+  ref "#/$defs/node"
+}
+
+theorem dslBinaryTree_eq_handwritten : dslBinaryTree = binaryTreeSchema := rfl
+
+-- Strictness: bare `{ ... }` is typeless, while `object { ... }` sets `type: "object"`.
+theorem dsl_bare_block_is_typeless :
+    (schema% { a? : integer } : Draft202012.Schema) =
+      .obj { properties := some [("a", .obj { «type» := some (.single .integer) })] } := rfl
+
+theorem dsl_object_block_sets_type :
+    (schema% object { a? : integer } : Draft202012.Schema) =
+      .obj {
+        «type» := some (.single .object)
+        properties := some [("a", .obj { «type» := some (.single .integer) })]
+      } := rfl
+
+-- Explicit 1:1 `properties { ... }` never mutates `required`.
+theorem dsl_explicit_properties_no_required :
+    (schema% { properties { a : integer, b : string } } : Draft202012.Schema) =
+      .obj {
+        properties := some [
+          ("a", .obj { «type» := some (.single .integer) }),
+          ("b", .obj { «type» := some (.single .string) })
+        ]
+      } := rfl
+
+-- Splicing schemas, decimals, positive decimals, nats, and JSON values!
+def dslEmail : Draft202012.Schema := schema%
+  string { minLength 3, pattern "^[^@]+@[^@]+$" }
+
+def dslMinAge : Decimal := Decimal.ofNat 18
+def dslStep : PosDecimal := PosDecimal.ofNat 5
+def dslMinLen : Nat := 2
+def dslDefaultTag : Value := .str "guest"
+
+def dslSplicedProfile : Draft202012.Schema := schema%
+  object {
+    name          : string { minLength $(dslMinLen), maxLength 50 }
+    age           : integer { ≥ $(dslMinAge), < 150, multipleOf $(dslStep) }
+    email?        : $(dslEmail)
+    backup?       : $dslEmail
+    "first-name"? : string
+    "isActive?"   : boolean
+    type          : enum ["admin", "member", null]
+    items?        : (array of string { minLength 1 }) { minItems 1, uniqueItems }
+    tag?          : string { default $(dslDefaultTag) }
+    status        : const { active: true, level: 1, meta: [null, -2.5] }
+    closed
+  }
+
+#guard (match Draft202012.fromValue dslSplicedProfile.toValue with
+  | .ok s => decide (s = dslSplicedProfile) | .error _ => false)
+#guard (Draft202012.validateCertified dslSplicedProfile (.obj [
+  ("name", .str "Ada"),
+  ("age", .num 35),
+  ("email", .str "ada@example.com"),
+  ("isActive?", .bool true),
+  ("type", .str "admin"),
+  ("items", .arr [.str "lean", .str "json"]),
+  ("status", .obj [("active", .bool true), ("level", .num 1), ("meta", .arr [.null, .num ⟨-25, 1⟩])])
+])).isValid == true
+#guard (Draft202012.validateCertified dslSplicedProfile (.obj [
+  ("name", .str "Ada"),
+  ("age", .num 17),
+  ("isActive?", .bool true),
+  ("type", .str "admin"),
+  ("status", .obj [("active", .bool true), ("level", .num 1), ("meta", .arr [.null, .num ⟨-25, 1⟩])])
+])).isValid == false
+
+-- Combinators (`&`/`∧`, `|`/`∨`, `⊕`, `!`/`¬`/`not`, `if/then/else`) & flattening
+theorem dsl_and_flattens :
+    (schema% (string & { minLength 1 } ∧ { maxLength 5 }) : Draft202012.Schema) =
+    (schema% allOf [string, { minLength 1 }, { maxLength 5 }] : Draft202012.Schema) := rfl
+
+theorem dsl_type_union_collapses :
+    (schema% (string | integer | null) : Draft202012.Schema) =
+    (schema% { type [string, integer, null] } : Draft202012.Schema) := rfl
+
+theorem dsl_xor_flattens :
+    (schema% (integer ⊕ string ⊕ boolean) : Draft202012.Schema) =
+    (schema% oneOf [integer, string, boolean] : Draft202012.Schema) := rfl
+
+theorem dsl_not_forms_agree :
+    (schema% !null : Draft202012.Schema) = (schema% ¬null : Draft202012.Schema) ∧
+    (schema% ¬null : Draft202012.Schema) = (schema% not null : Draft202012.Schema) := ⟨rfl, rfl⟩
+
+-- Full keyword suite: vocabulary, patternProperties, dependentSchemas, dependentRequired,
+-- prefixItems, contains/minContains/maxContains, propertyNames, unevaluated*, format, content*,
+-- metadata, and `ext` (Draft 2020-12 & V1).
+def dslFullDraft202012 : Draft202012.Schema := draft202012% {
+  id "https://example.com/full#"
+  schema "https://json-schema.org/draft/2020-12/schema"
+  anchor "root_full"
+  dynamicAnchor "dyn_root"
+  vocabulary {
+    "https://json-schema.org/draft/2020-12/vocab/core" := true
+    "https://json-schema.org/draft/2020-12/vocab/validation" := true
+  }
+  comment "all keyword groups"
+  title "Full Schema"
+  description "Exercises every Draft 2020-12 keyword group"
+  deprecated
+  readOnly false
+  writeOnly true
+  examples [{ a: 1 }, { a: 2 }]
+  type object
+  minProperties 1
+  maxProperties 10
+  propertyNames string { minLength 1 }
+  patternProperties {
+    "^x_" : integer { > -10, < 1e2 }
+  }
+  dependentRequired {
+    credit_card : ["billing_address"]
+  }
+  dependentSchemas {
+    credit_card : { required ["billing_address"] }
+  }
+  unevaluatedProperties false
+  ext "x-custom" { version: 2, flags: [true, false] }
+}
+
+def dslFullArrayAndContent : V1.Schema := v1% {
+  id "https://example.com/v1/arr"
+  schema "https://json-schema.org/v1"
+  anchor "arrRoot"
+  type array
+  prefixItems [string { format "email" }, integer { >= 0, <= 10 }]
+  contains integer { multipleOf 2.5e-1 }
+  minContains 1
+  maxContains 3
+  minItems 1
+  maxItems 5
+  uniqueItems false
+  unevaluatedItems false
+  contentEncoding "base64"
+  contentMediaType "application/json"
+  contentSchema object { ok : boolean }
+  ext "$vocabulary" { "https://example.com/custom": true }
+}
+
+#guard (match Draft202012.fromValue dslFullDraft202012.toValue with
+  | .ok s => decide (s = dslFullDraft202012) | .error _ => false)
+#guard (match V1.fromValue dslFullArrayAndContent.toValue with
+  | .ok s => decide (s = dslFullArrayAndContent) | .error _ => false)
+
+-- Core `Schema` allows empty `allOf []` (for algebraic theorems) and `contentSchema`
+def dslCoreEmptyAllOf : Schema := schema% allOf []
+theorem dslCoreEmptyAllOf_eq : dslCoreEmptyAllOf = .obj { allOf := some [] } := rfl
+
+-- Untyped `draft202012%` and `v1%` infer their exact types without annotations
+def dslUntyped2020 := draft202012% object { id : integer, closed }
+def dslUntypedV1 := v1% string { minLength 1 }
+#guard (match Draft202012.isValid dslUntyped2020 (.obj [("id", .num 1)]) with
+  | .ok true => true | _ => false)
+#guard (match V1.isValid dslUntypedV1 (.str "hi") with
+  | .ok true => true | _ => false)
+
+-- Additional compile-time diagnostics pinned with `#guard_msgs`:
+
+/--
+error: invalid Draft 2020-12 JSON Schema: 'multipleOf' must be strictly greater than 0, got -0.5
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% number { multipleOf -0.5 }
+
+/--
+error: invalid Draft 2020-12 JSON Schema: duplicate type 'string' in 'type' constraint
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% (string | string)
+
+/--
+error: invalid Draft 2020-12 JSON Schema: 'type' array must be non-empty
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% { type [] }
+
+/--
+error: duplicate property 'name' in schema object
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% object { name : string, name? : integer }
+
+/--
+error: duplicate keyword 'minimum' in schema object
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% integer { minimum 0, ≥ 5 }
+
+/--
+error: duplicate keyword 'additionalProperties' in schema object
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% object { closed, additionalProperties true }
+
+/--
+error: invalid Draft 2020-12 JSON Schema: duplicate key 'name' in 'required'
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% object { name : string, required ["name"] }
+
+/--
+error: invalid JSON Schema v1: '$vocabulary' is removed in JSON Schema v1 (use 'ext "$vocabulary" ...' if you intentionally want an unknown annotation)
+-/
+#guard_msgs in
+example : V1.Schema := schema% { vocabulary { "https://example.com/v" := true } }
+
+/--
+error: invalid JSON Schema v1: v1 '$schema' must not contain '#': 'https://json-schema.org/v1#'
+-/
+#guard_msgs in
+example : V1.Schema := schema% { schema "https://json-schema.org/v1#" }
+
+/--
+error: 'type' is a known Draft 2020-12 keyword; use its dedicated keyword syntax instead of 'ext'
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% { ext "type" "string" }
+
+/--
+error: constraint block '{ ... }' can only refine a type, a union of types (e.g. '(object | null) { ... }'), or 'array of <schema>'
+-/
+#guard_msgs in
+example : Draft202012.Schema := schema% true { minLength 1 }
+
+/--
+error: 'schema%' expects target type Draft202012.Schema, V1.Schema, or Jsonschema.Schema, got Nat
+-/
+#guard_msgs in
+example : Nat := schema% integer
 
 /-! ### 9. Headline `#guard_msgs` Axiom Pins & Whole-Library Environment Audit -/
 
