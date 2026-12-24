@@ -1,0 +1,33 @@
+{
+  "$schema": "../../test-schema.json",
+  "registry": {
+    "http://example.com/": {
+      "$id": "http://example.org/internal",
+      "$defs": {
+        "foo": {
+          "$anchor": "foo",
+          "foo": "bar"
+        }
+      }
+    }
+  },
+  "tests": [
+    {
+      "ref": "http://example.com/#foo",
+      "target": {
+        "$anchor": "foo",
+        "foo": "bar"
+      },
+      "why": {
+        "summary": "Dereferencing a non-canonical retrieval URI with a plain-name fragment resolves the fragment within the retrieved schema resource.",
+        "specifications": [
+          {
+            "name": "draft-handrews-json-schema-02",
+            "section": "8.2.4.6",
+            "link": "https://datatracker.ietf.org/doc/html/draft-handrews-json-schema-02#section-8.2.4.6"
+          }
+        ]
+      }
+    }
+  ]
+}

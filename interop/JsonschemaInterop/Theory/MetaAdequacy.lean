@@ -3766,7 +3766,7 @@ theorem draft202012_vs_v1_vocabulary_separation :
     unfold Dialect.fromStandardUri? Dialect.normalizeSchemaUri
     simp only [hends, Bool.false_eq_true, ↓reduceIte]
     rfl
-  have hstrip : Uri.stripFragment metaUri = metaUri := by decide
+  have hstrip : Uri.normalizeBase metaUri = metaUri := by decide
   have hspec2020 : (mkReg Specification.draft202012).resolveSpecification Specification.draft202012 (some metaUri) =
       { dialect := .draft202012
         vocabularies := Vocabularies.fromVocabularyMap [

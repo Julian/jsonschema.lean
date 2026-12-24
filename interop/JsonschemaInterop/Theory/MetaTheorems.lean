@@ -740,7 +740,7 @@ theorem resolveRef_d2020_walkDef {reg : Registry} (refStr targetUri frag defName
     Bool.false_eq_true, ↓reduceIte, hlk1, JsonPointer.push, List.nil_append]
   have hnotS : Resource.singleSubschemaKeywords.contains "$defs" = false := rfl
   have hnotA : Resource.arraySubschemaKeywords.contains "$defs" = false := rfl
-  have hisO : Resource.objectSubschemaKeywords.contains "$defs" = true := rfl
+  have hisO : Resource.isObjectSubschemaKeyword Specification.draft202012.dialect "$defs" = true := rfl
   simp only [hnotS, hnotA, hisO, Bool.false_eq_true, ↓reduceIte]
   rw [Registry.walkPointer.go.eq_def]
   simp only [hlk2, JsonPointer.push]

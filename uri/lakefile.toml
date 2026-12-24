@@ -1,0 +1,22 @@
+name = "uri"
+version = "0.1.0"
+description = "Pure Lean 4 RFC 3986 URI / RFC 3987 IRI parser, normalizer, and reference resolver"
+license = "MIT"
+licenseFiles = ["../COPYING"]
+keywords = ["uri", "iri", "rfc3986", "rfc3987", "url"]
+defaultTargets = ["Uri"]
+testDriver = "uri_tests"
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+linter.unusedVariables = true
+
+[[lean_lib]]
+name = "Uri"
+globs = ["Uri.*"]
+
+[[lean_exe]]
+name = "uri_tests"
+srcDir = "Tests"
+root = "UriTests"

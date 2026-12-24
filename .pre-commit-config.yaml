@@ -1,4 +1,4 @@
-exclude: ^Tests/JSON-Schema-Test-Suite/
+exclude: ^Tests/(JSON-Schema-Test-Suite|referencing-suite)/
 
 repos:
 -   repo: https://github.com/pre-commit/pre-commit-hooks

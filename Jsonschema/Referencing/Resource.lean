@@ -59,6 +59,11 @@ def arraySubschemaKeywords : List String :=
 def objectSubschemaKeywords : List String :=
   [ "$defs", "dependentSchemas", "patternProperties", "properties" ]
 
+/-- Dialect-aware check for object-of-subschemas keywords.
+In Draft 2020-12, includes `"definitions"` per Draft 2020-12 Validation Appendix A. -/
+def isObjectSubschemaKeyword (d : Dialect) (k : String) : Bool :=
+  objectSubschemaKeywords.contains k || (d == .draft202012 && k == "definitions")
+
 /-- Extract the `$id` string from a JSON object if present and a string. -/
 def getId? : Value → Option String
   | .obj fs =>
@@ -116,7 +121,7 @@ def crawlWalk (resolveSpec : Specification → Option String → Specification)
               (a2, d2, e2, idx + 1)) (a, d, emb, 0)
             (a', d', emb')
           | _ => (a, d, emb)
-        else if objectSubschemaKeywords.contains k then
+        else if isObjectSubschemaKeyword curSpec.dialect k then
           match val with
           | .obj subFs =>
             subFs.attach.foldl (fun (a1, d1, e1) ⟨(sk, sval), hsval⟩ =>
@@ -208,9 +213,9 @@ def crawl (baseUri : String) (spec : Specification) (root : Value)
     let effectiveBase :=
       match getId? root with
       | some idStr =>
-        if (Uri.stripFragment idStr).isEmpty then Uri.stripFragment baseUri
+        if (Uri.stripFragment idStr).isEmpty then Uri.normalizeBase baseUri
         else Uri.stripFragment (Uri.resolve baseUri idStr)
-      | none => Uri.stripFragment baseUri
+      | none => Uri.normalizeBase baseUri
     let (anchors, dynAnchors, embedded) :=
       crawlWalk resolveSpec true JsonPointer.empty effectiveBase effectiveSpec root ({}, {}, [])
     let mainRes : Resource := {
@@ -237,9 +242,9 @@ def crawlTyped (baseUri : String) (spec : Specification) (ds : DialectSchema)
   let effectiveBase :=
     match getId? root with
     | some idStr =>
-      if (Uri.stripFragment idStr).isEmpty then Uri.stripFragment baseUri
+      if (Uri.stripFragment idStr).isEmpty then Uri.normalizeBase baseUri
       else Uri.stripFragment (Uri.resolve baseUri idStr)
-    | none => Uri.stripFragment baseUri
+    | none => Uri.normalizeBase baseUri
   let (anchors, dynAnchors, embedded) :=
     crawlWalk resolveSpec true JsonPointer.empty effectiveBase effectiveSpec root ({}, {}, [])
   let mainRes : Resource := {

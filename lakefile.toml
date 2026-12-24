@@ -12,6 +12,10 @@ autoImplicit = false
 relaxedAutoImplicit = false
 linter.unusedVariables = true
 
+[[require]]
+name = "uri"
+path = "uri"
+
 [[lean_lib]]
 name = "Jsonschema"
 globs = ["Jsonschema.*"]

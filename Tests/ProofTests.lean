@@ -1568,7 +1568,8 @@ run_cmd do
     | none => errs
   for i in [:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[i]!
-    if modName == `Jsonschema || (`Jsonschema).isPrefixOf modName then
+    if modName == `Jsonschema || (`Jsonschema).isPrefixOf modName ||
+       modName == `Uri || (`Uri).isPrefixOf modName then
       auditedMods := auditedMods + 1
       for declName in env.header.moduleData[i]!.constNames do
         if let some cinfo := env.find? declName then

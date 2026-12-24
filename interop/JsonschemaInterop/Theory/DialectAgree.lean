@@ -658,7 +658,13 @@ private theorem resolveRef_ne_hash_eq (reg : Registry) (sc : DynamicScope) (d : 
               if (match sub with | .obj so => so.id.isNone | .bool _ => true) then
                 some {
                   schema := sub
-                  raw := targetRes.contents
+                  raw :=
+                    match targetRes.contents with
+                    | .obj fs =>
+                      match Value.lookupField fs "$defs" with
+                      | some (.obj defsFs) => (Value.lookupField defsFs defName).getD targetRes.contents
+                      | _ => targetRes.contents
+                    | _ => targetRes.contents
                   baseUri := targetRes.baseUri
                   pointer := JsonPointer.mk ["$defs", defName]
                   spec := targetRes.spec

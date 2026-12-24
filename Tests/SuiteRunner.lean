@@ -13,6 +13,8 @@ Runs:
 4. v1 optional validation tests (`bignum`, `float-overflow`, `format-annotation`, `anchor`,
    `dynamicRef`, `id`, `non-bmp-regex`, `refOfUnknownKeyword`, `unknownKeyword`, `ecmascript-regex`)
 5. Annotations test suite (`annotations/tests/*.json`) for BOTH Draft 2020-12 and v1!
+6. JSON Referencing Test Suite (`Tests/referencing-suite/tests/json-schema-draft-2020-12`,
+   including required, `optional/should`, and `optional/may`)!
 -/
 
 namespace SuiteRunner
@@ -28,6 +30,7 @@ structure Stats where
   typedSchemas : Nat := 0
   typedFailed : Nat := 0
   failures : Array String := #[]
+  deriving Inhabited
 
 def Stats.recordPass (st : Stats) : Stats :=
   { st with passed := st.passed + 1 }
@@ -401,6 +404,115 @@ def runAnnotationsDir (baseReg : Registry) (spec : Specification) (dialectVer : 
       total := total.merge s
   return total
 
+/-! ### JSON Referencing Test Suite Runner (`python-jsonschema/referencing-suite`) -/
+
+/-- Recursively run a single referencing-suite test object (and any chained `then` tests),
+verifying `Registry.lookup` on all targets AND cross-checking `Registry.resolveRef` on all
+error cases and schema-valued (boolean/object) targets. -/
+partial def runReferencingTest (reg : Registry) (spec : Specification) (label : String)
+    (fileName : String) (idxDesc : String) (scope : DynamicScope) (testVal : Value) : Stats :=
+  match testVal with
+  | .obj tFs =>
+    match Value.lookupField tFs "ref" with
+    | some (.str refStr) =>
+      let res? := reg.lookup scope refStr
+      let refRes? := reg.resolveRef scope spec.dialect refStr
+      let expectErr :=
+        match Value.lookupField tFs "error" with
+        | some (.bool true) => true
+        | _ => false
+      if expectErr then
+        match res?, refRes? with
+        | none, none => Stats.recordPass {}
+        | some res, _ =>
+          Stats.recordFail {}
+            s!"[{label}] {fileName} :: {idxDesc} (ref='{refStr}') => expected error, lookup got {toString res.raw}"
+        | none, some refRes =>
+          Stats.recordFail {}
+            s!"[{label}] {fileName} :: {idxDesc} (ref='{refStr}') => expected error, resolveRef got {toString refRes.raw}"
+      else
+        match Value.lookupField tFs "target" with
+        | some expectedTarget =>
+          match res? with
+          | none =>
+            Stats.recordFail {}
+              s!"[{label}] {fileName} :: {idxDesc} (ref='{refStr}') => expected {toString expectedTarget}, got error/none"
+          | some res =>
+            let isSchemaVal := match expectedTarget with | .bool _ | .obj _ => true | _ => false
+            let refAgreeOk :=
+              if isSchemaVal then
+                match refRes? with
+                | some r => r.raw.eqvB expectedTarget && r.baseUri == res.baseUri
+                | none => false
+              else
+                refRes?.isNone
+            let st0 :=
+              if res.raw.eqvB expectedTarget && refAgreeOk then
+                Stats.recordPass {}
+              else if !res.raw.eqvB expectedTarget then
+                Stats.recordFail {}
+                  s!"[{label}] {fileName} :: {idxDesc} (ref='{refStr}') => expected {toString expectedTarget}, got {toString res.raw}"
+              else
+                Stats.recordFail {}
+                  s!"[{label}] {fileName} :: {idxDesc} (ref='{refStr}') => resolveRef disagreed with lookup!"
+            match Value.lookupField tFs "then" with
+            | some thenVal =>
+              st0.merge (runReferencingTest reg spec label fileName s!"{idxDesc} -> then" res.dynamicScope thenVal)
+            | none => st0
+        | none =>
+          Stats.recordFail {} s!"[{label}] {fileName} :: {idxDesc} => missing 'target' and 'error'"
+    | _ =>
+      Stats.recordFail {} s!"[{label}] {fileName} :: {idxDesc} => missing string 'ref'"
+  | _ =>
+    Stats.recordFail {} s!"[{label}] {fileName} :: {idxDesc} => non-object test entry"
+
+/-- Run a single `referencing-suite` JSON test file. -/
+def runReferencingFile (spec : Specification) (label : String)
+    (path : System.FilePath) : IO Stats := do
+  let fileName := path.fileName.getD path.toString
+  let content ← IO.FS.readFile path
+  match Value.parse content with
+  | .error err =>
+    return Stats.recordFail {} s!"[{label}] parse error in {path}: {err}"
+  | .ok (.obj rootFs) =>
+    match Value.lookupField rootFs "registry", Value.lookupField rootFs "tests" with
+    | some (.obj regFs), some (.arr tests) =>
+      let items := regFs.map fun (u, v) => (u, spec, v)
+      let reg := Registry.empty.withResources items
+      let mut st : Stats := {}
+      let mut idx : Nat := 0
+      for t in tests do
+        let scope : DynamicScope :=
+          match t with
+          | .obj tFs =>
+            match Value.lookupField tFs "base_uri" with
+            | some (.str baseUri) => DynamicScope.singleton (Uri.normalizeBase baseUri) spec
+            | _ => ⟨[]⟩
+          | _ => ⟨[]⟩
+        st := st.merge (runReferencingTest reg spec label fileName s!"test[{idx}]" scope t)
+        idx := idx + 1
+      return st
+    | _, _ =>
+      return Stats.recordFail {} s!"[{label}] missing 'registry' object or 'tests' array in {path}"
+  | .ok _ =>
+    return Stats.recordFail {} s!"[{label}] expected root object in {path}"
+
+/-- Run all `.json` files directly inside `dir` as `referencing-suite` tests. -/
+def runReferencingDir (spec : Specification) (label : String)
+    (dir : System.FilePath) : IO Stats := do
+  if !(← dir.pathExists) then
+    return Stats.recordFail {} s!"[{label}] missing referencing-suite directory: {dir}"
+  let entries ← dir.readDir
+  let mut sorted := entries.toList.filter (fun e => e.path.extension == some "json")
+  sorted := sorted.mergeSort (fun a b => a.fileName < b.fileName)
+  let mut total : Stats := {}
+  for e in sorted do
+    let isDir ← e.path.isDir
+    if !isDir then
+      let s ← runReferencingFile spec label e.path
+      total := total.merge s
+  return total
+
 end SuiteRunner
 
 def main (args : List String) : IO UInt32 := do
@@ -408,6 +520,10 @@ def main (args : List String) : IO UInt32 := do
     match args with
     | p :: _ => p
     | [] => "Tests/JSON-Schema-Test-Suite"
+  let refSuiteRoot : System.FilePath :=
+    match args with
+    | _ :: r :: _ => r
+    | _ => "Tests/referencing-suite"
   let (reg, remoteErrors) ← SuiteRunner.loadRemotes (suiteRoot / "remotes")
   let mut totalFailed := 0
   for err in remoteErrors do
@@ -439,14 +555,24 @@ def main (args : List String) : IO UInt32 := do
     "annotations/draft2020-12" (suiteRoot / "annotations" / "tests")
   let sAnnotV1 ← SuiteRunner.runAnnotationsDir reg Specification.v1 9999
     "annotations/v1" (suiteRoot / "annotations" / "tests")
+  let ref2020Root := refSuiteRoot / "tests" / "json-schema-draft-2020-12"
+  let sRef2020Req ← SuiteRunner.runReferencingDir Specification.draft202012
+    "referencing/draft2020-12" ref2020Root
+  let sRef2020Should ← SuiteRunner.runReferencingDir Specification.draft202012
+    "referencing/draft2020-12/optional/should" (ref2020Root / "optional" / "should")
+  let sRef2020May ← SuiteRunner.runReferencingDir Specification.draft202012
+    "referencing/draft2020-12/optional/may" (ref2020Root / "optional" / "may")
 
   let suites := [
-    ("Draft 2020-12 (required)", s2020Req),
-    ("Draft 2020-12 (optional)", s2020Opt),
-    ("v1 (required)           ", sV1Req),
-    ("v1 (optional)           ", sV1Opt),
-    ("Annotations (2020-12)   ", sAnnot2020),
-    ("Annotations (v1)        ", sAnnotV1)
+    ("Draft 2020-12 (required)  ", s2020Req),
+    ("Draft 2020-12 (optional)  ", s2020Opt),
+    ("v1 (required)             ", sV1Req),
+    ("v1 (optional)             ", sV1Opt),
+    ("Annotations (2020-12)     ", sAnnot2020),
+    ("Annotations (v1)          ", sAnnotV1),
+    ("Referencing (2020-12)     ", sRef2020Req),
+    ("Referencing (2020 should) ", sRef2020Should),
+    ("Referencing (2020 may)    ", sRef2020May)
   ]
 
   let mut totalPassed := 0

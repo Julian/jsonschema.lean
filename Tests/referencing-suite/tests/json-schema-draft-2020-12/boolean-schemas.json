@@ -1,0 +1,73 @@
+{
+  "$schema": "../../test-schema.json",
+  "registry": {
+    "http://example.com/": {
+      "additionalProperties": true,
+      "contains": true,
+      "contentSchema": true,
+      "else": true,
+      "if": true,
+      "items": true,
+      "not": false,
+      "propertyNames": true,
+      "then": true,
+      "unevaluatedItems": true,
+      "unevaluatedProperties": true,
+      "allOf": [true],
+      "anyOf": [true],
+      "oneOf": [true],
+      "prefixItems": [true],
+      "$defs": {
+        "foo": true,
+        "bar": {
+          "$id": "bar"
+        }
+      },
+      "definitions": {
+        "foo": true
+      },
+      "dependentSchemas": {
+        "foo": true
+      },
+      "patternProperties": {
+        "foo": true
+      },
+      "properties": {
+        "foo": true
+      }
+    },
+    "http://example.com/true": true,
+    "http://example.com/false": false
+  },
+  "tests": [
+    {
+      "base_uri": "http://example.com/",
+      "ref": "bar",
+      "target": {
+        "$id": "bar"
+      }
+    },
+    {
+      "base_uri": "http://example.com/",
+      "ref": "#/$defs/foo",
+      "target": true
+    },
+    {
+      "base_uri": "http://example.com/",
+      "ref": "#/not",
+      "target": false
+    },
+    {
+      "ref": "http://example.com/true",
+      "target": true
+    },
+    {
+      "ref": "http://example.com/false",
+      "target": false
+    },
+    {
+      "ref": "http://example.com/true#/foo",
+      "error": true
+    }
+  ]
+}

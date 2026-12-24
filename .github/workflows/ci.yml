@@ -24,21 +24,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify root and interop toolchains match
+      - name: Verify root, uri, and interop toolchains match
         run: |
           set -euo pipefail
-          if ! cmp -s lean-toolchain interop/lean-toolchain; then
-            echo "ERROR: lean-toolchain and interop/lean-toolchain differ!"
-            diff -u lean-toolchain interop/lean-toolchain || true
-            exit 1
-          fi
+          for tc in uri/lean-toolchain interop/lean-toolchain; do
+            if ! cmp -s lean-toolchain "$tc"; then
+              echo "ERROR: lean-toolchain and $tc differ!"
+              diff -u lean-toolchain "$tc" || true
+              exit 1
+            fi
+          done
 
       - name: Scan all Lean sources for forbidden constructs (sorry/admit/native_decide/axiom/unsafe/extern)
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import pathlib, re, sys
-          excluded_parts = {".lake", ".git", "JSON-Schema-Test-Suite"}
+          excluded_parts = {".lake", ".git", "JSON-Schema-Test-Suite", "referencing-suite"}
           files = sorted(
               p for p in pathlib.Path(".").rglob("*.lean")
               if not (excluded_parts & set(p.parts))
@@ -124,6 +126,11 @@ jobs:
           build: false
           test: false
           lint: false
+
+      - name: Build and test standalone uri package
+        run: |
+          set -euo pipefail
+          (cd uri && lake build --wfail && lake test)
 
       - name: Build library, proof tests (with whole-library axiom audit), suite runner, and benchmarks
         run: |

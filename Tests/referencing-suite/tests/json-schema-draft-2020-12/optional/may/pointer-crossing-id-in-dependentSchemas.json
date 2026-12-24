@@ -1,0 +1,75 @@
+{
+  "$schema": "../../../../test-schema.json",
+  "registry": {
+    "http://example.com/": {
+      "dependentSchemas": {
+        "foo": {
+          "$id": "http://example.com/nested/oh-hey-a-subschema",
+          "$defs": {
+            "$id": {},
+            "foo": {
+              "$id": "foo",
+              "bar": "baz"
+            }
+          }
+        }
+      }
+    }
+  },
+  "tests": [
+    {
+      "ref": "http://example.com/#/dependentSchemas/foo/$defs/foo",
+      "target": {
+        "$id": "foo",
+        "bar": "baz"
+      },
+      "then": {
+        "ref": "#",
+        "target": {
+          "$id": "foo",
+          "bar": "baz"
+        }
+      },
+      "why": {
+        "summary": "Implementations MAY choose not to support addressing subschemas within an embedded schema resource via a JSON Pointer appended to an outer resource's URI.",
+        "specifications": [
+          {
+            "name": "draft-bhutton-json-schema-01",
+            "section": "9.2.1",
+            "link": "https://datatracker.ietf.org/doc/html/draft-bhutton-json-schema-01#section-9.2.1"
+          }
+        ]
+      }
+    },
+    {
+      "ref": "http://example.com/#/dependentSchemas/foo/$defs/foo",
+      "target": {
+        "$id": "foo",
+        "bar": "baz"
+      },
+      "then": {
+        "ref": "oh-hey-a-subschema",
+        "target": {
+          "$id": "http://example.com/nested/oh-hey-a-subschema",
+          "$defs": {
+            "$id": {},
+            "foo": {
+              "$id": "foo",
+              "bar": "baz"
+            }
+          }
+        }
+      },
+      "why": {
+        "summary": "Implementations MAY choose not to support addressing subschemas within an embedded schema resource via a JSON Pointer appended to an outer resource's URI.",
+        "specifications": [
+          {
+            "name": "draft-bhutton-json-schema-01",
+            "section": "9.2.1",
+            "link": "https://datatracker.ietf.org/doc/html/draft-bhutton-json-schema-01#section-9.2.1"
+          }
+        ]
+      }
+    }
+  ]
+}

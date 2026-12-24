@@ -1,0 +1,24 @@
+{
+  "$schema": "../../test-schema.json",
+  "registry": {
+    "http://example.com/": {
+      "dependencies": {
+        "foo": ["bar"],
+        "baz": {
+          "$id": "http://example.com/oh-hey-a-subschema",
+          "abc": 123
+        },
+        "quux": ["spam"]
+      }
+    }
+  },
+  "tests": [
+    {
+      "ref": "http://example.com/oh-hey-a-subschema",
+      "target": {
+        "$id": "http://example.com/oh-hey-a-subschema",
+        "abc": 123
+      }
+    }
+  ]
+}

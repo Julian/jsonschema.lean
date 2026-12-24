@@ -1,6 +1,14 @@
 {"version": "1.3.0",
  "packagesDir": ".lake/packages",
- "packages": [],
+ "packages":
+ [{"type": "path",
+   "scope": "",
+   "name": "uri",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "uri",
+   "copy": false,
+   "configFile": "lakefile.toml"}],
  "name": "jsonschema",
  "lakeDir": ".lake",
  "fixedToolchain": false}
