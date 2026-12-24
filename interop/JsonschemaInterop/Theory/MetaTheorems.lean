@@ -44,15 +44,25 @@ and our formally verified Thompson NFA engine (`Jsonschema.Data.RegexProofs`):
 
 /-! ### Section 1: Standard Meta-Schema Registry Lookup & Kernel-Reducible Core ASTs -/
 
+/-- Official Draft 2020-12 root meta-schema URI. -/
 def draft202012MetaUri : String := "https://json-schema.org/draft/2020-12/schema"
+/-- Official Draft 2020-12 core vocabulary meta-schema URI. -/
 def draft202012CoreUri : String := "https://json-schema.org/draft/2020-12/meta/core"
+/-- Official Draft 2020-12 applicator vocabulary meta-schema URI. -/
 def draft202012ApplicatorUri : String := "https://json-schema.org/draft/2020-12/meta/applicator"
+/-- Official Draft 2020-12 unevaluated vocabulary meta-schema URI. -/
 def draft202012UnevaluatedUri : String := "https://json-schema.org/draft/2020-12/meta/unevaluated"
+/-- Official Draft 2020-12 validation vocabulary meta-schema URI. -/
 def draft202012ValidationUri : String := "https://json-schema.org/draft/2020-12/meta/validation"
+/-- Official Draft 2020-12 meta-data vocabulary meta-schema URI. -/
 def draft202012MetaDataUri : String := "https://json-schema.org/draft/2020-12/meta/meta-data"
+/-- Official Draft 2020-12 format-annotation vocabulary meta-schema URI. -/
 def draft202012FormatAnnotUri : String := "https://json-schema.org/draft/2020-12/meta/format-annotation"
+/-- Official Draft 2020-12 format-assertion vocabulary meta-schema URI. -/
 def draft202012FormatAssertUri : String := "https://json-schema.org/draft/2020-12/meta/format-assertion"
+/-- Official Draft 2020-12 content vocabulary meta-schema URI. -/
 def draft202012ContentUri : String := "https://json-schema.org/draft/2020-12/meta/content"
+/-- Official JSON Schema v1 root meta-schema URI. -/
 def v1MetaUri : String := "https://json-schema.org/v1/2026"
 
 /-- Initial `EvalCtx` for validating instances against the official Draft 2020-12 meta-schema. -/
@@ -331,15 +341,25 @@ def v1ToCoreFuel : Nat → V1.Schema → Schema
       unknown := o.unknown.entries
     }
 
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 root meta-schema. -/
 def d2020SchemaCore : Schema := d2020ToCoreFuel 6 draft202012SchemaTyped
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 core vocabulary meta-schema. -/
 def d2020CoreCore : Schema := d2020ToCoreFuel 6 draft202012CoreTyped
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 applicator vocabulary meta-schema. -/
 def d2020ApplicatorCore : Schema := d2020ToCoreFuel 6 draft202012ApplicatorTyped
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 unevaluated vocabulary meta-schema. -/
 def d2020UnevaluatedCore : Schema := d2020ToCoreFuel 6 draft202012UnevaluatedTyped
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 validation vocabulary meta-schema. -/
 def d2020ValidationCore : Schema := d2020ToCoreFuel 6 draft202012ValidationTyped
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 meta-data vocabulary meta-schema. -/
 def d2020MetaDataCore : Schema := d2020ToCoreFuel 6 draft202012MetaDataTyped
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 format-annotation vocabulary meta-schema. -/
 def d2020FormatAnnotCore : Schema := d2020ToCoreFuel 6 draft202012FormatAnnotationTyped
+/-- Kernel-reducible core `Schema` of the official Draft 2020-12 content vocabulary meta-schema. -/
 def d2020ContentCore : Schema := d2020ToCoreFuel 6 draft202012ContentTyped
+/-- Kernel-reducible core `Schema` of the official JSON Schema v1 root meta-schema. -/
 def v1SchemaCore : Schema := v1ToCoreFuel 6 v1SchemaTyped
+/-- Kernel-reducible core `Schema` of the official JSON Schema v1 `$defs/extension` subschema. -/
 def v1ExtensionCore : Schema := v1ToCoreFuel 6 v1ExtensionTyped
 
 theorem d2020Schema_toCore_eq : draft202012SchemaTyped.toCore = d2020SchemaCore := by
@@ -395,25 +415,32 @@ theorem v1Extension_toCore_eq : v1ExtensionTyped.toCore = v1ExtensionCore := by
 def d2020AnchorStringCore : Schema :=
   .obj { «type» := some [.string], pattern := some draft202012AnchorPattern }
 
+/-- Core `Schema` for Draft 2020-12 `$defs/uriString`. -/
 def d2020UriStringCore : Schema :=
   .obj { «type» := some [.string], format := some "uri" }
 
+/-- Core `Schema` for Draft 2020-12 `$defs/uriReferenceString`. -/
 def d2020UriRefStringCore : Schema :=
   .obj { «type» := some [.string], format := some "uri-reference" }
 
+/-- Core `Schema` for Draft 2020-12 `$defs/schemaArray`. -/
 def d2020SchemaArrayCore : Schema :=
   .obj { «type» := some [.array], minItems := some 1, items := some (.obj { dynamicRef := some "#meta" }) }
 
+/-- Core `Schema` for Draft 2020-12 `$defs/nonNegativeInteger`. -/
 def d2020NonNegIntCore : Schema :=
   .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 0) }
 
+/-- Core `Schema` for Draft 2020-12 `$defs/nonNegativeIntegerDefault0`. -/
 def d2020NonNegIntDef0Core : Schema :=
   .obj { ref := some "#/$defs/nonNegativeInteger", default := some (.num (Decimal.ofInt 0)) }
 
+/-- Core `Schema` for Draft 2020-12 `$defs/simpleTypes`. -/
 def d2020SimpleTypesCore : Schema :=
   .obj { «enum» := some [.str "array", .str "boolean", .str "integer", .str "null",
                          .str "number", .str "object", .str "string"] }
 
+/-- Core `Schema` for Draft 2020-12 `$defs/stringArray`. -/
 def d2020StringArrayCore : Schema :=
   .obj { «type» := some [.array], items := some (.obj { «type» := some [.string] }),
          uniqueItems := some true, default := some (.arr []) }
@@ -740,19 +767,13 @@ theorem resolveRef_d2020_walkDef {reg : Registry} (refStr targetUri frag defName
     rw [hparse]
   exact ⟨_, hfin, rfl, rfl, DynamicScope.currentBaseUri_push scope targetUri Specification.draft202012, rfl⟩
 
-/--
-**Theorem 4A-1 — Official Draft 2020-12 Meta-Schema Guardedness**:
-The official JSON Schema Draft 2020-12 meta-schema (`https://json-schema.org/draft/2020-12/schema`
-together with all 7 vocabulary meta-schemas in `Registry.standardMetaschemas`) is `Guarded`
-— evaluation terminates cleanly with a definite `EvalOutcome` on **every** finite JSON `Value`.
--/
-def draft202012_metaschema_guarded :
-    Guarded Registry.standardMetaschemas draft202012MetaCtx draft202012SchemaTyped.toCore := by
-  rw [d2020Schema_toCore_eq]
+/-- The `GuardedInvariant` underlying `draft202012_metaschema_guarded` (depth bound `D = 5`). -/
+def draft202012MetaGuardedInvariant :
+    GuardedInvariant Registry.standardMetaschemas 5 := by
   let ScopeInv : DynamicScope → Prop :=
     fun sc => sc.frames.head? = some ⟨draft202012MetaUri, Specification.draft202012⟩
-  refine Guarded.of_multiResourceDyn d2020MetaRefMap d2020MetaDynMap ScopeInv 5
-    rfl rfl (by change (draft202012MetaUri, d2020SchemaCore) ∈ d2020MetaEntries; exact List.mem_cons_self) ?_ ?_ d2020Meta_isGuarded
+  refine GuardedInvariant.of_multiResourceDyn (spec := Specification.draft202012)
+    (entries := d2020MetaEntries) d2020MetaRefMap d2020MetaDynMap ScopeInv 5 ?_ ?_ d2020Meta_isGuarded
   -- 1. All `$ref` transitions in `d2020MetaRefMap`
   · intro curUri refStr nextUri target hlk
     unfold d2020MetaRefMap at hlk
@@ -962,25 +983,46 @@ def draft202012_metaschema_guarded :
       rw [hcf] at hne
       simp at hne
 
+/-- The root official Draft 2020-12 meta-schema satisfies `draft202012MetaGuardedInvariant.inv`. -/
+theorem draft202012MetaGuardedInvariant_root :
+    draft202012MetaGuardedInvariant.inv draft202012MetaCtx draft202012SchemaTyped.toCore := by
+  rw [d2020Schema_toCore_eq]
+  exact ⟨rfl, rfl, List.all_eq_true.mp d2020Meta_isGuarded (draft202012MetaUri, d2020SchemaCore)
+    List.mem_cons_self⟩
+
+/--
+**Theorem 4A-1 — Official Draft 2020-12 Meta-Schema Guardedness**:
+The official JSON Schema Draft 2020-12 meta-schema (`https://json-schema.org/draft/2020-12/schema`
+together with all 7 vocabulary meta-schemas in `Registry.standardMetaschemas`) is `Guarded`
+— evaluation terminates cleanly with a definite `EvalOutcome` on **every** finite JSON `Value`.
+-/
+def draft202012MetaschemaGuarded :
+    Guarded Registry.standardMetaschemas draft202012MetaCtx draft202012SchemaTyped.toCore :=
+  Guarded.of_invariant draft202012MetaGuardedInvariant draft202012MetaGuardedInvariant_root
+
 /-- **Corollary**: The official Draft 2020-12 meta-schema terminates with a definite `EvalOutcome`
 on **every** finite JSON `Value`. -/
 theorem draft202012_metaschema_terminates (v : Value) :
     ∃ out : EvalOutcome,
       EvaluatesTo Registry.standardMetaschemas draft202012MetaCtx draft202012SchemaTyped.toCore v out :=
-  let ⟨out, hout⟩ := draft202012_metaschema_guarded.terminates v
-  ⟨out, ⟨draft202012_metaschema_guarded.fuelBound v, hout⟩⟩
+  let ⟨out, hout⟩ := draft202012MetaschemaGuarded.terminates v
+  ⟨out, ⟨draft202012MetaschemaGuarded.fuelBound v, hout⟩⟩
 
 /-! #### Official JSON Schema v1 Meta-Schema Guardedness -/
 
+/-- Core `Schema` for JSON Schema v1 `$defs/anchorString`. -/
 def v1AnchorStringCore : Schema :=
   .obj { «type» := some [.string], pattern := some v1AnchorPattern }
 
+/-- Core `Schema` for JSON Schema v1 `$defs/iriString`. -/
 def v1IriStringCore : Schema :=
   .obj { «type» := some [.string], format := some "iri" }
 
+/-- Core `Schema` for JSON Schema v1 `$defs/iriReferenceString`. -/
 def v1IriRefStringCore : Schema :=
   .obj { «type» := some [.string], format := some "iri-reference" }
 
+/-- Core `Schema` for JSON Schema v1 `$defs/schemaArray`. -/
 def v1SchemaArrayCore : Schema :=
   .obj { «type» := some [.array], minItems := some 1, items := some (.obj { dynamicRef := some "meta" }) }
 
@@ -1008,6 +1050,7 @@ def v1MetaDynMap (curUri drefStr : String) : List (String × Schema) :=
     | _ => []
   else []
 
+/-- All `(uri, schema)` entries tracked by the JSON Schema v1 meta-schema guardedness invariant. -/
 def v1MetaEntries : List (String × Schema) :=
   [ (v1MetaUri, v1SchemaCore)
   , (v1MetaUri, v1ExtensionCore)
@@ -1071,20 +1114,13 @@ theorem resolveRef_v1_localDef (refStr defName : String) (target : Schema)
           simp only [hnid, ↓reduceIte]
           exact ⟨_, rfl, rfl, rfl, DynamicScope.currentBaseUri_push scope v1MetaUri Specification.v1, rfl⟩
 
-/--
-**Theorem 4A-2 — Official JSON Schema v1 Meta-Schema Guardedness**:
-The official JSON Schema v1 meta-schema (`https://json-schema.org/v1/2026` in
-`Registry.standardMetaschemas`), including its in-place `"$dynamicRef": "extension"` and
-recursive `"$dynamicRef": "meta"` cycle, is `Guarded` — evaluation terminates cleanly with
-a definite `EvalOutcome` on **every** finite JSON `Value`.
--/
-def v1_metaschema_guarded :
-    Guarded Registry.standardMetaschemas v1MetaCtx v1SchemaTyped.toCore := by
-  rw [v1Schema_toCore_eq]
+/-- The `GuardedInvariant` underlying `v1_metaschema_guarded` (depth bound `D = 4`). -/
+def v1MetaGuardedInvariant :
+    GuardedInvariant Registry.standardMetaschemas 4 := by
   let ScopeInv : DynamicScope → Prop :=
     fun sc => sc.frames.head? = some ⟨v1MetaUri, Specification.v1⟩
-  refine Guarded.of_multiResourceDyn v1MetaRefMap v1MetaDynMap ScopeInv 4
-    rfl rfl (by change (v1MetaUri, v1SchemaCore) ∈ v1MetaEntries; exact List.mem_cons_self) ?_ ?_ v1Meta_isGuarded
+  refine GuardedInvariant.of_multiResourceDyn (spec := Specification.v1)
+    (entries := v1MetaEntries) v1MetaRefMap v1MetaDynMap ScopeInv 4 ?_ ?_ v1Meta_isGuarded
   · intro curUri refStr nextUri target hlk
     unfold v1MetaRefMap at hlk
     by_cases h1 : (curUri == v1MetaUri) = true
@@ -1208,13 +1244,31 @@ def v1_metaschema_guarded :
           · simp at hne
     · simp [h1] at hne
 
+/-- The root official JSON Schema v1 meta-schema satisfies `v1MetaGuardedInvariant.inv`. -/
+theorem v1MetaGuardedInvariant_root :
+    v1MetaGuardedInvariant.inv v1MetaCtx v1SchemaTyped.toCore := by
+  rw [v1Schema_toCore_eq]
+  exact ⟨rfl, rfl, List.all_eq_true.mp v1Meta_isGuarded (v1MetaUri, v1SchemaCore)
+    List.mem_cons_self⟩
+
+/--
+**Theorem 4A-2 — Official JSON Schema v1 Meta-Schema Guardedness**:
+The official JSON Schema v1 meta-schema (`https://json-schema.org/v1/2026` in
+`Registry.standardMetaschemas`), including its in-place `"$dynamicRef": "extension"` and
+recursive `"$dynamicRef": "meta"` cycle, is `Guarded` — evaluation terminates cleanly with
+a definite `EvalOutcome` on **every** finite JSON `Value`.
+-/
+def v1MetaschemaGuarded :
+    Guarded Registry.standardMetaschemas v1MetaCtx v1SchemaTyped.toCore :=
+  Guarded.of_invariant v1MetaGuardedInvariant v1MetaGuardedInvariant_root
+
 /-- **Corollary**: The official JSON Schema v1 meta-schema terminates with a definite `EvalOutcome`
 on **every** finite JSON `Value`. -/
 theorem v1_metaschema_terminates (v : Value) :
     ∃ out : EvalOutcome,
       EvaluatesTo Registry.standardMetaschemas v1MetaCtx v1SchemaTyped.toCore v out :=
-  let ⟨out, hout⟩ := v1_metaschema_guarded.terminates v
-  ⟨out, ⟨v1_metaschema_guarded.fuelBound v, hout⟩⟩
+  let ⟨out, hout⟩ := v1MetaschemaGuarded.terminates v
+  ⟨out, ⟨v1MetaschemaGuarded.fuelBound v, hout⟩⟩
 
 /-! ### Section 3: Verified Regex-to-Predicate Correspondences (via `RegexProofs`) -/
 
@@ -1435,6 +1489,7 @@ theorem regex_test_v1NoFragment {s : String} (h : isValidNoFragment s = true) :
     (.seq_cons ?_ (.seq_nil (by simp))))
   simpa using (Regex.RegexMatches.anchorEnd (chars := s.toList.toArray))
 
+/-- Allowed leading character-class atoms for JSON Schema v1 Unicode `$anchor` names. -/
 def v1AnchorFirstAtoms : List Regex.CharAtom :=
   [.single '_', .range 'A' 'Z', .range 'a' 'z',
    .range (Char.ofNat 0x00C0) (Char.ofNat 0x00D6),
@@ -1450,6 +1505,7 @@ def v1AnchorFirstAtoms : List Regex.CharAtom :=
    .range (Char.ofNat 0xFDF0) (Char.ofNat 0xFFFD),
    .range (Char.ofNat 0x10000) (Char.ofNat 0xEFFFF)]
 
+/-- Allowed continuation character-class atoms for JSON Schema v1 Unicode `$anchor` names. -/
 def v1AnchorRestAtoms : List Regex.CharAtom :=
   [.single '-', .single '_', .range 'A' 'Z', .range 'a' 'z', .range '0' '9', .single '.',
    .range (Char.ofNat 0x00C0) (Char.ofNat 0x00D6),

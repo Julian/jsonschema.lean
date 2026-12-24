@@ -1,6 +1,8 @@
 module
 
 public import Jsonschema
+public import JsonschemaInterop.Theory.FullAbstraction
+public import JsonschemaInterop.Theory.MetaTheorems
 public import JsonschemaInterop.Mathlib
 public import Cslib.Foundations.Syntax.HasWellFormed
 public import Cslib.Foundations.Syntax.Context
@@ -48,10 +50,17 @@ Connects `Jsonschema` to Lean's Computer Science Library (`Cslib`) under `Jsonsc
      ASTs (including literal chars, bounded `[a-z]` ranges, `\d`, `\w`, concatenation, alternation,
      groups, and linear `O(max)` bounded/unbounded repetition) into Mathlib's `RegularExpression Char`
      and Cslib's Thompson-construction `εNA.FinAcc` (`RegularExpression.toEpsilonNA`), **verified
-     sound and complete directly against the executable `Jsonschema.Regex.matchStep` engine**
-     (`matchStep_iff_mem_epsilonNA_language` & `matchStep_unanchored_iff_mem_unanchored_language`).
-     (Lockstep Thompson NFA `runNfaSmall`/`runNfaLarge` agreement with `matchStep` is validated
-     differentially across the test suite and Plausible fuzzer.)
+     sound and complete directly against BOTH the backtracking matcher `Jsonschema.Regex.matchStep`
+     AND the production lockstep Thompson NFA `Jsonschema.Regex.runNfa` / `Regex.isMatch`**
+     (`runNfa_iff_mem_unanchored_epsilonNA`, `isMatch_nfa_iff_mem_unanchored_epsilonNA`, and
+     literal Cslib language equality `compiled_nfa_acceptor_language_eq`)!
+5. **Full Abstraction & Coarsest Congruence in Cslib (`LocalExactObsEquiv`, `LocalObsEquiv`)**:
+   - Proves `LocalExactObsEquiv spec` IS a `Cslib.LawfulCongruence` under `DialectPreservingSchemaCtx`,
+     coincides exactly with Cslib contextual equivalence (`C<[s1]` ↔ `C<[s2]`), and is the **unique
+     coarsest Cslib `LawfulCongruence`** refining root validity equivalence!
+   - Instantiates the official Draft 2020-12 (`D = 5`) and v1 (`D = 4`) meta-schemas as concrete
+     `Cslib.LTS.Bounded`, `Cslib.LTS.Terminating`, and `Cslib.LTS.Acyclic` operational transition
+     systems (`draft202012MetaOpLTS`, `v1MetaOpLTS`).
 -/
 
 @[expose] public section
@@ -261,6 +270,143 @@ theorem not_lawfulCongruence_schemaEquiv :
       Schema.obj { allOf := some [s2], unevaluatedProperties := some (.bool false) } := rfl
   rw [hplug1, hplug2] at hctx
   exact hfail ((hctx (.obj [("a", .num (Decimal.ofInt 1))])).mp hpass)
+
+instance instCongruenceLocalExactObsEquiv (spec : Specification) :
+    Congruence (LocalExactObsEquiv spec) := ⟨⟩
+
+private theorem enterSubschema_instLoc_cslib (c : EvalCtx) (reg : Registry)
+    (kws : List String) (s : Schema) :
+    (c.enterSubschema reg kws s).instanceLocation = c.instanceLocation := by
+  unfold EvalCtx.enterSubschema
+  cases s with
+  | bool _ => rfl
+  | obj o =>
+    dsimp only
+    cases o.id with
+    | none => rfl
+    | some _ => dsimp only; split <;> rfl
+
+/--
+**Positive Full-Language Cslib Congruence Theorem (`LocalExactObsEquiv`)**:
+Local exact observational equivalence `LocalExactObsEquiv spec` **IS** a genuine
+`Cslib.LawfulCongruence` under the full 17-keyword `DialectPreservingSchemaCtx` `HasContext`
+instance (strictly coarser than `SchemaAnnotEquiv`, ignoring descendant annotations!).
+-/
+scoped instance instLawfulCongruenceLocalExactObsEquiv (spec : Specification) :
+    LawfulCongruence (LocalExactObsEquiv spec) where
+  refl s reg baseUri scope v :=
+    ⟨fun o ho => ⟨o, ho, localOutcomeRel_refl true _ v o⟩,
+     fun o ho => ⟨o, ho, localOutcomeRel_refl true _ v o⟩⟩
+  symm s1 s2 h reg baseUri scope v := by
+    have hloc : ((mkScopeCtx JsonPointer.empty baseUri spec scope).enterSubschema reg [] s1).instanceLocation =
+        ((mkScopeCtx JsonPointer.empty baseUri spec scope).enterSubschema reg [] s2).instanceLocation := by
+      rw [enterSubschema_instLoc_cslib, enterSubschema_instLoc_cslib]
+    rcases h reg baseUri scope v with ⟨h12, h21⟩
+    exact ⟨fun o2 ho2 => let ⟨o1, ho1, hr⟩ := h21 o2 ho2; ⟨o1, ho1, hloc ▸ localOutcomeRel_symm hr⟩,
+           fun o1 ho1 => let ⟨o2, ho2, hr⟩ := h12 o1 ho1; ⟨o2, ho2, hloc ▸ localOutcomeRel_symm hr⟩⟩
+  trans s1 s2 s3 h12 h23 reg baseUri scope v := by
+    have hloc : ((mkScopeCtx JsonPointer.empty baseUri spec scope).enterSubschema reg [] s1).instanceLocation =
+        ((mkScopeCtx JsonPointer.empty baseUri spec scope).enterSubschema reg [] s2).instanceLocation := by
+      rw [enterSubschema_instLoc_cslib, enterSubschema_instLoc_cslib]
+    rcases h12 reg baseUri scope v with ⟨f12, b12⟩
+    rcases h23 reg baseUri scope v with ⟨f23, b23⟩
+    exact ⟨fun o1 ho1 =>
+             let ⟨o2, ho2, hr12⟩ := f12 o1 ho1
+             let ⟨o3, ho3, hr23⟩ := f23 o2 ho2
+             ⟨o3, ho3, localOutcomeRel_trans hr12 (hloc ▸ hr23)⟩,
+           fun o3 ho3 =>
+             let ⟨o2, ho2, hr23⟩ := b23 o3 ho3
+             let ⟨o1, ho1, hr12⟩ := b12 o2 ho2
+             ⟨o1, ho1, localOutcomeRel_trans hr12 (hloc ▸ hr23)⟩⟩
+  elim C _ _ h := LocalExactObsEquiv.congr_ctx C.val C.property h
+
+/-- **Cslib Full Abstraction Theorem (Unrestricted 17-Keyword Contexts)**:
+Using Cslib's `C<[s]` plugging notation over `DialectPreservingSchemaCtx`, two schemas have
+identical validity in EVERY 17-keyword dialect-preserving context (across all registries, scopes,
+and JSON values) **if and only if** they satisfy `LocalExactObsEquiv spec`. -/
+theorem localExactObsEquiv_iff_cslib_ctxEquiv {spec : Specification}
+    (happ : spec.vocabularies.applicator = true)
+    (hunev : spec.vocabularies.unevaluated = true)
+    {s1 s2 : Schema} :
+    LocalExactObsEquiv spec s1 s2 ↔
+      ∀ (reg : Registry) (baseUri : String) (scope : DynamicScope)
+        (C : DialectPreservingSchemaCtx) (v : Value),
+        let c := mkScopeCtx JsonPointer.empty baseUri spec scope
+        Validates reg (c.enterSubschema reg [] (C<[s1])) (C<[s1]) v ↔
+        Validates reg (c.enterSubschema reg [] (C<[s2])) (C<[s2]) v := by
+  rw [localExactObsEquiv_iff_unrestrictedCtxEquiv happ hunev]
+  exact ⟨fun h reg b sc C v => h reg b sc C.val C.property v,
+         fun h reg b sc C hnd v => h reg b sc ⟨C, hnd⟩ v⟩
+
+/-- **Coarsest Cslib Congruence Theorem**:
+`LocalExactObsEquiv spec` is the **unique coarsest** `Cslib.LawfulCongruence` under
+`DialectPreservingSchemaCtx` that refines unrestricted root validation equivalence: ANY
+`LawfulCongruence R` implying root validity equivalence is contained in `LocalExactObsEquiv spec`! -/
+theorem localExactObsEquiv_coarsest_congruence {spec : Specification}
+    (happ : spec.vocabularies.applicator = true)
+    (hunev : spec.vocabularies.unevaluated = true)
+    {R : Schema → Schema → Prop} [Congruence R] [hcong : LawfulCongruence R]
+    (hrefine : ∀ a b, R a b →
+      ∀ (reg : Registry) (baseUri : String) (scope : DynamicScope) (v : Value),
+        let c := mkScopeCtx JsonPointer.empty baseUri spec scope
+        Validates reg (c.enterSubschema reg [] a) a v ↔
+        Validates reg (c.enterSubschema reg [] b) b v)
+    {s1 s2 : Schema} (h : R s1 s2) :
+    LocalExactObsEquiv spec s1 s2 :=
+  (localExactObsEquiv_iff_cslib_ctxEquiv happ hunev).mpr fun reg b sc C v =>
+    hrefine (C<[s1]) (C<[s2]) (hcong.covariant.elim C h) reg b sc v
+
+/-- Standard (`NoSpoofedUnknown`) dialect-preserving 17-keyword contexts. -/
+abbrev StdDialectPreservingSchemaCtx : Type :=
+  { C : SchemaCtx // C.noDialectSwitch = true ∧ C.noSpoofedUnknown = true }
+
+/-- **Cslib Full Abstraction Theorem (Standard JSON Schema Contexts)**:
+Over all standard (`RegistryNoSpoofedUnknown`) registries, standard 17-keyword contexts
+`C : StdDialectPreservingSchemaCtx`, and well-formed JSON values `v✓`, contextual equivalence
+coincides *exactly* with `LocalObsEquiv spec`. -/
+theorem localObsEquiv_iff_cslib_stdCtxEquiv {spec : Specification}
+    (happ : spec.vocabularies.applicator = true)
+    (hunev : spec.vocabularies.unevaluated = true)
+    (hval : spec.vocabularies.validation = true)
+    {s1 s2 : Schema} :
+    LocalObsEquiv spec s1 s2 ↔
+      ∀ (reg : Registry), RegistryNoSpoofedUnknown reg →
+        ∀ (baseUri : String) (scope : DynamicScope)
+          (C : StdDialectPreservingSchemaCtx) (v : Value), v✓ →
+          let c := mkScopeCtx JsonPointer.empty baseUri spec scope
+          Validates reg (c.enterSubschema reg [] (C.val.plug s1)) (C.val.plug s1) v ↔
+          Validates reg (c.enterSubschema reg [] (C.val.plug s2)) (C.val.plug s2) v := by
+  rw [localObsEquiv_iff_stdCtxEquiv happ hunev hval]
+  exact ⟨fun h reg hr b sc C v hwf => h reg hr b sc C.val C.property.1 C.property.2 v hwf,
+         fun h reg hr b sc C hnd hnsu v hwf => h reg hr b sc ⟨C, hnd, hnsu⟩ v hwf⟩
+
+/-- **Complete 4-Level Cslib Strictness Hierarchy**:
+`SchemaAnnotEquiv ⊊ LocalExactObsEquiv = UnrestrictedCtxEquiv ⊊ LocalObsEquiv = StdCtxEquiv ⊊ ValidEquiv`
+on Draft 2020-12, with explicit separating schemas for every strict inclusion. -/
+theorem draft202012_cslib_strictness_hierarchy :
+    (∀ s1 s2, SchemaAnnotEquiv Specification.draft202012 s1 s2 →
+        LocalExactObsEquiv Specification.draft202012 s1 s2) ∧
+    (∃ s1 s2, LocalExactObsEquiv Specification.draft202012 s1 s2 ∧
+        ¬SchemaAnnotEquiv Specification.draft202012 s1 s2) ∧
+    (∀ s1 s2, LocalExactObsEquiv Specification.draft202012 s1 s2 →
+        LocalObsEquiv Specification.draft202012 s1 s2) ∧
+    (∃ s1 s2, LocalObsEquiv Specification.draft202012 s1 s2 ∧
+        ¬LocalExactObsEquiv Specification.draft202012 s1 s2) ∧
+    (∀ s1 s2, LocalObsEquiv Specification.draft202012 s1 s2 →
+        ValidEquiv Specification.draft202012 s1 s2) ∧
+    (∃ s1 s2, ValidEquiv Specification.draft202012 s1 s2 ∧
+        ¬LocalObsEquiv Specification.draft202012 s1 s2) := by
+  refine ⟨fun _ _ => schemaAnnotEquiv_imp_localExactObsEquiv, ?_,
+          fun _ _ => localExactObsEquiv_imp_localObsEquiv, ?_,
+          fun _ _ h reg hreg b sc v hwf =>
+            localObsEquiv_imp_stdCtxEquiv h reg hreg b sc .hole rfl rfl v hwf, ?_⟩
+  · rcases schemaAnnotEquiv_strictly_finer_unrestricted with ⟨s1, s2, hu, hna⟩
+    exact ⟨s1, s2, draft202012_unrestricted_full_abstraction.mpr hu, hna⟩
+  · rcases unrestrictedCtxEquiv_strictly_finer_std with ⟨s1, s2, hs, hnu⟩
+    exact ⟨s1, s2, draft202012_std_full_abstraction.mpr hs,
+      fun h => hnu (draft202012_unrestricted_full_abstraction.mp h)⟩
+  · rcases stdCtxEquiv_strictly_finer_validEquiv with ⟨s1, s2, hv, hns⟩
+    exact ⟨s1, s2, hv, fun h => hns (draft202012_std_full_abstraction.mp h)⟩
 
 end FullSchemaCongruenceAndNonCongruence
 
@@ -518,6 +664,38 @@ theorem inPlaceSubLTS_bounded_of_finite_acyclic (reg : Registry)
     (hacyc : (⟨fun a μ b => InPlaceOpTr reg a.val μ b.val⟩ : LTS S InPlaceLabel).Acyclic) :
     (⟨fun a μ b => InPlaceOpTr reg a.val μ b.val⟩ : LTS S InPlaceLabel).BoundedUpTo (Nat.card S) :=
   hacyc.toBoundedUpTo
+
+/-- Operational in-place Cslib `LTS` of the official Draft 2020-12 meta-schema (all 8 linked
+vocabulary resources in `Registry.standardMetaschemas`, depth bound `D = 5`). Automatically
+`LTS.Bounded`, `LTS.Terminating`, and `LTS.Acyclic`! -/
+abbrev draft202012MetaOpLTS :
+    LTS (ReachableInPlaceState Registry.standardMetaschemas 5 draft202012MetaGuardedInvariant) InPlaceLabel :=
+  guardedInPlaceLTS Registry.standardMetaschemas 5 draft202012MetaGuardedInvariant
+
+/-- Operational in-place Cslib `LTS` of the official JSON Schema v1 meta-schema (including
+in-place `$dynamicRef: "extension"` and recursive `$dynamicRef: "meta"`, depth bound `D = 4`).
+Automatically `LTS.Bounded`, `LTS.Terminating`, and `LTS.Acyclic`! -/
+abbrev v1MetaOpLTS :
+    LTS (ReachableInPlaceState Registry.standardMetaschemas 4 v1MetaGuardedInvariant) InPlaceLabel :=
+  guardedInPlaceLTS Registry.standardMetaschemas 4 v1MetaGuardedInvariant
+
+/-- Every operational in-place resolution trace from the official Draft 2020-12 meta-schema root
+terminates in at most `5` steps. -/
+theorem draft202012_metaschema_opLTS_bounded_le_5 (μs : List InPlaceLabel) (p' : EvalCtx × Schema)
+    (hmtr : (inPlaceOpLTS Registry.standardMetaschemas).MTr
+      (draft202012MetaCtx, Referencing.Metaschemas.draft202012SchemaTyped.toCore) μs p') :
+    μs.length ≤ 5 :=
+  (guardedInvariant_evalFuel_and_opLTS draft202012MetaGuardedInvariant
+    draft202012MetaGuardedInvariant_root).2 μs p' hmtr
+
+/-- Every operational in-place resolution trace from the official JSON Schema v1 meta-schema root
+terminates in at most `4` steps. -/
+theorem v1_metaschema_opLTS_bounded_le_4 (μs : List InPlaceLabel) (p' : EvalCtx × Schema)
+    (hmtr : (inPlaceOpLTS Registry.standardMetaschemas).MTr
+      (v1MetaCtx, Referencing.Metaschemas.v1SchemaTyped.toCore) μs p') :
+    μs.length ≤ 4 :=
+  (guardedInvariant_evalFuel_and_opLTS v1MetaGuardedInvariant
+    v1MetaGuardedInvariant_root).2 μs p' hmtr
 
 /-! ### 4. Cslib `Acceptor`, Complete `Language.IsRegular` & Pure-Regular `Regex.Pattern` → `εNA` Bridge -/
 
@@ -980,7 +1158,7 @@ def charRangeRegex (lo : Nat) : Nat → RegularExpression Char
   | 0 => 0
   | n + 1 =>
     let k := lo + n
-    (if k.isValidChar then RegularExpression.char (Char.ofNat k) else 0) + charRangeRegex lo n
+    (if Nat.IsValidChar k then RegularExpression.char (Char.ofNat k) else 0) + charRangeRegex lo n
 
 /-- Compile a positive character class consisting of literal characters, bounded ranges
 (`hi - lo ≤ 256`), `\d`, and `\w` into `RegularExpression Char`. -/
@@ -1032,7 +1210,7 @@ def patternListToRegularExpression? : List Jsonschema.Regex.Pattern → Option (
     some (rp * rps)
 end
 
-private theorem char_toNat_ofNat_of_isValidChar {k : Nat} (hk : k.isValidChar) :
+private theorem char_toNat_ofNat_of_isValidChar {k : Nat} (hk : Nat.IsValidChar k) :
     (Char.ofNat k).toNat = k := by
   simp [Char.ofNat, Char.ofNatAux, hk, Char.toNat]
 
@@ -1060,7 +1238,7 @@ private theorem charRangeRegex_matches_iff (lo n : Nat) (w : List Char) :
       by_cases hlast : c.toNat = lo + n
       · left
         rw [← hlast, Char.ofNat_toNat]
-        have hk : c.toNat.isValidChar := c.valid
+        have hk : Nat.IsValidChar c.toNat := c.isValidChar_val
         simp only [hk, ↓reduceIte, RegularExpression.matches'_char]
         rfl
       · right
@@ -2804,5 +2982,299 @@ theorem matchStep_unanchored_iff_mem_unanchored_language
     cases hres : Jsonschema.Regex.matchStep chars fuel p { pos := k1, captures := #[] } with
     | nil => rw [hres] at hcomp; cases hcomp
     | cons _ _ => rfl
+
+/-! ### 7. Production Lockstep Thompson NFA (`Regex.runNfa` / `Regex.isMatch`) ↔ Cslib `εNA.FinAcc` -/
+
+/-- Exact equivalence between core `Jsonschema.Regex.RegexMatches` and `PureRegexMatches` across
+the entire pure-regular fragment accepted by `patternToRegularExpression?`. -/
+theorem regexMatches_iff_pureRegexMatches
+    {p : Jsonschema.Regex.Pattern} {r : RegularExpression Char}
+    (hc : patternToRegularExpression? p = some r)
+    (chars : Array Char) {i j : Nat} (hij : i ≤ j) (hj : j ≤ chars.size) :
+    Jsonschema.Regex.RegexMatches chars p i j ↔ PureRegexMatches p (charSlice chars i j) := by
+  have hstrong : ∀ (n : Nat),
+      (∀ (p : Jsonschema.Regex.Pattern) (r : RegularExpression Char),
+        sizeOf p ≤ n → patternToRegularExpression? p = some r →
+        ∀ {i j : Nat}, i ≤ j → j ≤ chars.size →
+          (Jsonschema.Regex.RegexMatches chars p i j ↔ PureRegexMatches p (charSlice chars i j))) ∧
+      (∀ (ps : List Jsonschema.Regex.Pattern) (r : RegularExpression Char),
+        sizeOf ps ≤ n → patternListToRegularExpression? ps = some r →
+        ∀ {i j : Nat}, i ≤ j → j ≤ chars.size →
+          (Jsonschema.Regex.RegexMatches chars (.seq ps) i j ↔
+            PureRegexMatches (.seq ps) (charSlice chars i j))) := by
+    intro n
+    induction n with
+    | zero =>
+      constructor
+      · intro p _ hle; cases p <;> simp at hle
+      · intro ps _ hle; cases ps <;> simp at hle
+    | succ m ih =>
+      constructor
+      · intro p r hle hc i j hij hj
+        cases p with
+        | empty =>
+          constructor
+          · intro hm; cases hm; rw [charSlice_self]; exact .empty
+          · intro hp
+            have hnil : charSlice chars i j = [] :=
+              (show ∀ w, PureRegexMatches .empty w → w = [] from fun _ h => by cases h; rfl) _ hp
+            have hji := (charSlice_eq_nil_iff hij hj).mp hnil
+            subst hji; exact .empty hj
+        | char c =>
+          constructor
+          · intro hm; cases hm with
+            | char hi hch =>
+              rw [charSlice_succ (by rw [Array.getElem?_eq_getElem hi, hch])]
+              exact .char c
+          · intro hp
+            have heq : charSlice chars i j = [c] :=
+              (show ∀ w, PureRegexMatches (.char c) w → w = [c] from fun _ h => by cases h; rfl) _ hp
+            rcases (charSlice_eq_singleton_iff hij hj).mp heq with ⟨rfl, hget⟩
+            have hi : i < chars.size := by omega
+            rw [Array.getElem?_eq_getElem hi, Option.some.injEq] at hget
+            exact .char hi hget
+        | charClass neg atoms =>
+          cases neg with
+          | true => simp [patternToRegularExpression?] at hc
+          | false =>
+            constructor
+            · intro hm; cases hm with
+              | charClass hi hmc =>
+                rw [charSlice_succ (Array.getElem?_eq_getElem hi)]
+                exact .charClass (by simpa [Jsonschema.Regex.matchCharClass] using hmc)
+            · intro hp
+              have ⟨c, heq, hmc⟩ : ∃ c, charSlice chars i j = [c] ∧
+                  atoms.any (Jsonschema.Regex.matchAtom · c) = true :=
+                (show ∀ w, PureRegexMatches (.charClass false atoms) w →
+                  ∃ c, w = [c] ∧ atoms.any (Jsonschema.Regex.matchAtom · c) = true from
+                  fun _ h => by cases h with | charClass hm => exact ⟨_, rfl, hm⟩) _ hp
+              rcases (charSlice_eq_singleton_iff hij hj).mp heq with ⟨rfl, hget⟩
+              have hi : i < chars.size := by omega
+              rw [Array.getElem?_eq_getElem hi, Option.some.injEq] at hget
+              subst hget
+              exact .charClass hi (by simpa [Jsonschema.Regex.matchCharClass] using hmc)
+        | group idx body =>
+          simp only [patternToRegularExpression?] at hc
+          simp only [Jsonschema.Regex.Pattern.group.sizeOf_spec] at hle
+          have hb := ih.1 body r (by omega) hc hij hj
+          constructor
+          · intro hm; cases hm with | group h => exact .group (hb.mp h)
+          · intro hp; cases hp with | group h => exact .group (hb.mpr h)
+        | alt l rPat =>
+          simp only [patternToRegularExpression?] at hc
+          cases hrl : patternToRegularExpression? l with
+          | none => simp [hrl] at hc
+          | some rl =>
+            cases hrr : patternToRegularExpression? rPat with
+            | none => simp [hrl, hrr] at hc
+            | some rr =>
+              simp only [Jsonschema.Regex.Pattern.alt.sizeOf_spec] at hle
+              have hl := ih.1 l rl (by omega) hrl hij hj
+              have hr := ih.1 rPat rr (by omega) hrr hij hj
+              constructor
+              · intro hm; cases hm with
+                | alt_left h => exact .alt_left (hl.mp h)
+                | alt_right h => exact .alt_right (hr.mp h)
+              · intro hp; cases hp with
+                | alt_left h => exact .alt_left (hl.mpr h)
+                | alt_right h => exact .alt_right (hr.mpr h)
+        | seq ps =>
+          simp only [patternToRegularExpression?] at hc
+          simp only [Jsonschema.Regex.Pattern.seq.sizeOf_spec] at hle
+          exact ih.2 ps r (by omega) hc hij hj
+        | «repeat» body min max g =>
+          simp only [patternToRegularExpression?] at hc
+          cases hrb : patternToRegularExpression? body with
+          | none => simp [hrb] at hc
+          | some rb =>
+            simp only [Jsonschema.Regex.Pattern.repeat.sizeOf_spec] at hle
+            have hbody : ∀ {a b : Nat}, a ≤ b → b ≤ chars.size →
+                (Jsonschema.Regex.RegexMatches chars body a b ↔
+                  PureRegexMatches body (charSlice chars a b)) :=
+              fun hab hb => ih.1 body rb (by omega) hrb hab hb
+            have hrep : ∀ (k a b : Nat), a ≤ b → b ≤ chars.size →
+                (Jsonschema.Regex.RepeatMatches chars body k a b ↔
+                  repeatLang (PureRegexMatches body) k (charSlice chars a b)) := by
+              intro k
+              induction k with
+              | zero =>
+                intro a b hab hb
+                constructor
+                · intro h; cases h; rw [charSlice_self]; rfl
+                · intro h
+                  have hba := (charSlice_eq_nil_iff hab hb).mp h
+                  subst hba; exact .zero hb
+              | succ k ihk =>
+                intro a b hab hb
+                constructor
+                · intro h; cases h with
+                  | succ h1 h2 =>
+                    have hb1 := Jsonschema.Regex.regexMatches_bounds h1
+                    have hb2 := Jsonschema.Regex.repeatMatches_bounds h2
+                    exact ⟨charSlice chars a _, charSlice chars _ b,
+                      (hbody hb1.1 hb1.2).mp h1,
+                      (ihk _ b hb2.1 hb2.2).mp h2,
+                      charSlice_append hb1.1 hb2.1⟩
+                · rintro ⟨u, v, hu, hv, huv⟩
+                  rcases (charSlice_eq_append_iff hab hb).mp huv.symm with ⟨mid, ham, hmb, rfl, rfl⟩
+                  exact .succ ((hbody ham (le_trans hmb hb)).mpr hu) ((ihk mid b hmb hb).mpr hv)
+            rw [pureRegexMatches_repeat_iff]
+            constructor
+            · intro hm; cases hm with
+              | «repeat» hmin hmax hr =>
+                exact ⟨_, hmin, hmax, (hrep _ i j hij hj).mp hr⟩
+            · rintro ⟨k, hmin, hmax, hk⟩
+              exact .repeat hmin hmax ((hrep k i j hij hj).mpr hk)
+        | any | anchorStart | anchorEnd | wordBoundary _ | backref _ | lookahead _ _ | lookbehind _ _ =>
+          simp [patternToRegularExpression?] at hc
+      · intro ps r hle hc i j hij hj
+        cases ps with
+        | nil =>
+          constructor
+          · intro hm; cases hm; rw [charSlice_self]; exact .seq_nil
+          · intro hp
+            have hnil : charSlice chars i j = [] :=
+              (show ∀ w, PureRegexMatches (.seq []) w → w = [] from fun _ h => by cases h; rfl) _ hp
+            have hji := (charSlice_eq_nil_iff hij hj).mp hnil
+            subst hji; exact .seq_nil hj
+        | cons p rest =>
+          simp only [patternListToRegularExpression?] at hc
+          cases hrp : patternToRegularExpression? p with
+          | none => simp [hrp] at hc
+          | some rp =>
+            cases hrps : patternListToRegularExpression? rest with
+            | none => simp [hrp, hrps] at hc
+            | some rps =>
+              simp only [List.cons.sizeOf_spec] at hle
+              constructor
+              · intro hm; cases hm with
+                | seq_cons h1 h2 =>
+                  have hb1 := Jsonschema.Regex.regexMatches_bounds h1
+                  have hb2 := Jsonschema.Regex.regexMatches_bounds h2
+                  rw [← charSlice_append hb1.1 hb2.1]
+                  exact .seq_cons
+                    ((ih.1 p rp (by omega) hrp hb1.1 hb1.2).mp h1)
+                    ((ih.2 rest rps (by omega) hrps hb2.1 hb2.2).mp h2)
+              · intro hp
+                have hsp : ∃ u v, charSlice chars i j = u ++ v ∧
+                    PureRegexMatches p u ∧ PureRegexMatches (.seq rest) v :=
+                  (show ∀ w, PureRegexMatches (.seq (p :: rest)) w →
+                    ∃ u v, w = u ++ v ∧ PureRegexMatches p u ∧ PureRegexMatches (.seq rest) v from
+                    fun _ h => by cases h with | seq_cons h1 h2 => exact ⟨_, _, rfl, h1, h2⟩) _ hp
+                rcases hsp with ⟨u, v, huv, hu, hv⟩
+                rcases (charSlice_eq_append_iff hij hj).mp huv with ⟨mid, him, hmj, rfl, rfl⟩
+                exact .seq_cons
+                  ((ih.1 p rp (by omega) hrp him (le_trans hmj hj)).mpr hu)
+                  ((ih.2 rest rps (by omega) hrps hmj hj).mpr hv)
+  exact (hstrong (sizeOf p)).1 p r (Nat.le_refl _) hc hij hj
+
+/-- **End-to-End Production Thompson NFA ↔ Cslib `εNA.FinAcc` Equivalence (Unbounded String Length!)**:
+For EVERY pure-regular `p` accepted by `patternToRegularExpression? p = some r`, whenever our
+production compiler builds a Thompson NFA `compileNfa p (mustStartAtZero p) = some nfa`, the
+zero-allocation lockstep engine `Jsonschema.Regex.runNfa nfa s` (both `runNfaSmall` and
+`runNfaLarge`) accepts `s : String` **if and only if** `s.toList` belongs to the unanchored
+regular language `⊤ * Acceptor.language r.toEpsilonNA * ⊤` of Cslib's finite-state Thompson
+automaton `r.toEpsilonNA` — with ZERO string-length or fuel restrictions! -/
+theorem runNfa_iff_mem_unanchored_epsilonNA
+    {p : Jsonschema.Regex.Pattern} {nfa : Jsonschema.Regex.Nfa} {r : RegularExpression Char}
+    (hnfa : Jsonschema.Regex.compileNfa p (Jsonschema.Regex.mustStartAtZero p) = some nfa)
+    (hc : patternToRegularExpression? p = some r)
+    (s : String) :
+    Jsonschema.Regex.runNfa nfa s = true ↔
+      s.toList ∈ (⊤ : Language Char) * Acceptor.language r.toEpsilonNA * (⊤ : Language Char) := by
+  let chars := s.toList.toArray
+  have hcharsSize : chars.size = s.toList.length := by simp [chars]
+  have hcharsList : chars.toList = s.toList := by simp [chars]
+  have hfull : charSlice chars 0 chars.size = s.toList := by
+    simp [charSlice, hcharsList, hcharsSize]
+  rw [Jsonschema.Regex.runNfa_iff_regexMatches hnfa s, patternToEpsilonNA_language hc]
+  constructor
+  · rintro ⟨i, j, hij, hj, hrm⟩
+    have hpm : PureRegexMatches p (charSlice chars i j) :=
+      (regexMatches_iff_pureRegexMatches hc chars hij (by omega)).mp hrm
+    rw [← hfull, ← charSlice_append (Nat.zero_le i) (le_trans hij (by omega : j ≤ chars.size)),
+        ← charSlice_append hij (by omega : j ≤ chars.size), ← List.append_assoc]
+    exact Language.mem_mul.mpr ⟨charSlice chars 0 i ++ charSlice chars i j,
+      Language.mem_mul.mpr ⟨charSlice chars 0 i, trivial, charSlice chars i j, hpm, rfl⟩,
+      charSlice chars j chars.size, trivial, rfl⟩
+  · intro hmem
+    rcases Language.mem_mul.mp hmem with ⟨prefMid, hpm1, suf, _, heq1⟩
+    rcases Language.mem_mul.mp hpm1 with ⟨pref, _, mid, hmid, rfl⟩
+    have hfullEq : charSlice chars 0 chars.size = (pref ++ mid) ++ suf := hfull.trans heq1.symm
+    rcases (charSlice_eq_append_iff (Nat.zero_le _) (Nat.le_refl _)).mp hfullEq with
+      ⟨k2, _, hk2, hslice1, _⟩
+    rcases (charSlice_eq_append_iff (Nat.zero_le k2) hk2).mp hslice1 with
+      ⟨k1, _, hk12, _, hsliceMid⟩
+    rw [← hsliceMid] at hmid
+    exact ⟨k1, k2, hk12, by omega,
+      (regexMatches_iff_pureRegexMatches hc chars hk12 hk2).mpr hmid⟩
+
+/-- **End-to-End Production `Regex.isMatch` ↔ Cslib `εNA.FinAcc` Equivalence**:
+Whenever `Regex.compile src = .ok c` produces a Thompson NFA (`c.nfa? = some nfa`) and
+`patternToRegularExpression? c.pattern = some r`, the production `Regex.isMatch c s` agrees
+identically with Cslib's Thompson `εNA` on EVERY string `s`. -/
+theorem isMatch_nfa_iff_mem_unanchored_epsilonNA
+    {src : String} {c : Jsonschema.Regex.Compiled} {nfa : Jsonschema.Regex.Nfa}
+    {r : RegularExpression Char}
+    (hcomp : Jsonschema.Regex.compile src = .ok c)
+    (hnfa : c.nfa? = some nfa)
+    (hc : patternToRegularExpression? c.pattern = some r)
+    (s : String) :
+    Jsonschema.Regex.isMatch c s = true ↔
+      s.toList ∈ (⊤ : Language Char) * Acceptor.language r.toEpsilonNA * (⊤ : Language Char) := by
+  have hrm := Jsonschema.Regex.isMatch_nfa_iff_regexMatches hcomp hnfa s
+  let chars := s.toList.toArray
+  have hcharsSize : chars.size = s.toList.length := by simp [chars]
+  have hcharsList : chars.toList = s.toList := by simp [chars]
+  have hfull : charSlice chars 0 chars.size = s.toList := by
+    simp [charSlice, hcharsList, hcharsSize]
+  rw [hrm, patternToEpsilonNA_language hc]
+  constructor
+  · rintro ⟨i, j, hij, hj, hm⟩
+    have hpm : PureRegexMatches c.pattern (charSlice chars i j) :=
+      (regexMatches_iff_pureRegexMatches hc chars hij (by omega)).mp hm
+    rw [← hfull, ← charSlice_append (Nat.zero_le i) (le_trans hij (by omega : j ≤ chars.size)),
+        ← charSlice_append hij (by omega : j ≤ chars.size), ← List.append_assoc]
+    exact Language.mem_mul.mpr ⟨charSlice chars 0 i ++ charSlice chars i j,
+      Language.mem_mul.mpr ⟨charSlice chars 0 i, trivial, charSlice chars i j, hpm, rfl⟩,
+      charSlice chars j chars.size, trivial, rfl⟩
+  · intro hmem
+    rcases Language.mem_mul.mp hmem with ⟨prefMid, hpm1, suf, _, heq1⟩
+    rcases Language.mem_mul.mp hpm1 with ⟨pref, _, mid, hmid, rfl⟩
+    have hfullEq : charSlice chars 0 chars.size = (pref ++ mid) ++ suf := hfull.trans heq1.symm
+    rcases (charSlice_eq_append_iff (Nat.zero_le _) (Nat.le_refl _)).mp hfullEq with
+      ⟨k2, _, hk2, hslice1, _⟩
+    rcases (charSlice_eq_append_iff (Nat.zero_le k2) hk2).mp hslice1 with
+      ⟨k1, _, hk12, _, hsliceMid⟩
+    rw [← hsliceMid] at hmid
+    exact ⟨k1, k2, hk12, by omega,
+      (regexMatches_iff_pureRegexMatches hc chars hk12 hk2).mpr hmid⟩
+
+/-- **Literal Cslib `Language Char` Equality Between Production NFA `Acceptor` and Cslib's `εNA`**:
+`Acceptor.language c = ⊤ * Acceptor.language r.toEpsilonNA * ⊤`, establishing `IsRegular`
+directly for the compiled production regex engine! -/
+theorem compiled_nfa_acceptor_language_eq
+    {src : String} {c : Jsonschema.Regex.Compiled} {nfa : Jsonschema.Regex.Nfa}
+    {r : RegularExpression Char}
+    (hcomp : Jsonschema.Regex.compile src = .ok c)
+    (hnfa : c.nfa? = some nfa)
+    (hc : patternToRegularExpression? c.pattern = some r) :
+    Acceptor.language c =
+      (⊤ : Language Char) * Acceptor.language r.toEpsilonNA * (⊤ : Language Char) := by
+  ext cs
+  rw [mem_compiledRegex_language, isMatch_nfa_iff_mem_unanchored_epsilonNA hcomp hnfa hc]
+  simp [String.toList_ofList]
+
+/-- Corollary: `Acceptor.language c` is `Cslib.Language.IsRegular` for every NFA-compiled
+pure-regular pattern `c`. -/
+theorem isRegular_compiled_nfa_acceptor
+    {src : String} {c : Jsonschema.Regex.Compiled} {nfa : Jsonschema.Regex.Nfa}
+    {r : RegularExpression Char}
+    (hcomp : Jsonschema.Regex.compile src = .ok c)
+    (hnfa : c.nfa? = some nfa)
+    (hc : patternToRegularExpression? c.pattern = some r) :
+    (Acceptor.language c).IsRegular := by
+  rw [compiled_nfa_acceptor_language_eq hcomp hnfa hc, patternToEpsilonNA_language hc]
+  exact isRegular_pureRegexMatches_unanchored hc
 
 end JsonschemaInterop.CslibBridge

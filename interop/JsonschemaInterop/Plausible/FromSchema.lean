@@ -276,7 +276,7 @@ def genCharForAtom : Regex.CharAtom → Gen Char
     if h : lo.toNat ≤ hi.toNat then do
       let hiClamp := min hi.toNat (lo.toNat + 128)
       let ⟨cp, _⟩ ← Gen.choose Nat lo.toNat hiClamp (by omega)
-      if cp.isValidChar then return Char.ofNat cp else return lo
+      if Nat.IsValidChar cp then return Char.ofNat cp else return lo
     else
       throw (GenError.genError "empty character range")
   | .digit false =>

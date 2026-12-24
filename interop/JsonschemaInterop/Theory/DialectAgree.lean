@@ -25,6 +25,7 @@ def noDynamicRef : Schema → Bool
   | .bool _ => true
   | .obj o => objNoDynamicRef o
 
+/-- Structural check that a `SchemaObj` contains no `$dynamicRef`. -/
 def objNoDynamicRef : SchemaObj → Bool
   | { dynamicRef, allOf, anyOf, oneOf, «not», «if», «then», «else», dependentSchemas,
       prefixItems, items, contains, properties, patternProperties, additionalProperties,
@@ -38,22 +39,27 @@ def objNoDynamicRef : SchemaObj → Bool
     optNDR additionalProperties && optNDR propertyNames &&
     optNDR unevaluatedItems && optNDR unevaluatedProperties
 
+/-- Lift `noDynamicRef` to `Option Schema`. -/
 def optNDR : Option Schema → Bool
   | none => true
   | some s => noDynamicRef s
 
+/-- Lift `noDynamicRef` to `List Schema`. -/
 def listNDR : List Schema → Bool
   | [] => true
   | s :: rest => noDynamicRef s && listNDR rest
 
+/-- Lift `noDynamicRef` to `Option (List Schema)`. -/
 def optListNDR : Option (List Schema) → Bool
   | none => true
   | some xs => listNDR xs
 
+/-- Lift `noDynamicRef` to `List (String × Schema)`. -/
 def assocNDR : List (String × Schema) → Bool
   | [] => true
   | (_, s) :: rest => noDynamicRef s && assocNDR rest
 
+/-- Lift `noDynamicRef` to `Option (List (String × Schema))`. -/
 def optAssocNDR : Option (List (String × Schema)) → Bool
   | none => true
   | some xs => assocNDR xs

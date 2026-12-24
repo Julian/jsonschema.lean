@@ -1,6 +1,11 @@
 module
 
 public import Jsonschema
+public import JsonschemaInterop.Theory.DialectAgree
+public import JsonschemaInterop.Theory.Theorems
+public import JsonschemaInterop.Theory.Quotient
+public import JsonschemaInterop.Theory.Sat
+public import JsonschemaInterop.Theory.MetaAdequacy
 public import Mathlib.Data.Rat.Defs
 public import Mathlib.Data.Rat.Lemmas
 public import Mathlib.Data.Finset.Card
@@ -1722,5 +1727,478 @@ theorem not_completeLattice_extending_order (spec : Specification)
     exact (hle _ _).mp (h.2 fun x hx => (hle _ _).mpr (hb hx))
 
 end CountableAndIncompleteness
+
+/-! ### 7. Decidable-Fragment Sublattice (`DecidableSchemaQuot`) with Mathlib `BooleanAlgebra`, `DecidableLE`, & `DecidableEq` -/
+
+section DecidableSublattice
+
+open Jsonschema.Decide
+
+/-- A core `Schema` lying in the sound & complete 28-keyword decidable fragment
+(`Jsonschema.Decide.isDecidableFragment`). -/
+abbrev DecidableSchema : Type :=
+  { s : Schema // isDecidableFragment s = true }
+
+/-- Top schema (`true`) in `DecidableSchema`. -/
+def DecidableSchema.top : DecidableSchema := ⟨.bool true, rfl⟩
+
+/-- Bottom schema (`false`) in `DecidableSchema`. -/
+def DecidableSchema.bot : DecidableSchema := ⟨.bool false, rfl⟩
+
+/-- Negation (`{"not": a}`) preserving membership in `DecidableSchema`. -/
+def DecidableSchema.not (a : DecidableSchema) : DecidableSchema :=
+  ⟨mkNot a.val, by
+    rw [mkNot, isDecidableFragment_obj_unfold, objIsDecidable_unfold]
+    simp [optDec, optListDec, optAssocDec, a.property]⟩
+
+/-- Conjunction (`{"allOf": [a, b]}`) preserving membership in `DecidableSchema`. -/
+def DecidableSchema.and (a b : DecidableSchema) : DecidableSchema :=
+  ⟨mkAllOf [a.val, b.val], by
+    rw [mkAllOf, isDecidableFragment_obj_unfold, objIsDecidable_unfold]
+    simp [optDec, optListDec, listDec, optAssocDec, a.property, b.property]⟩
+
+/-- Disjunction (`{"anyOf": [a, b]}`) preserving membership in `DecidableSchema`. -/
+def DecidableSchema.or (a b : DecidableSchema) : DecidableSchema :=
+  ⟨mkAnyOf [a.val, b.val], by
+    rw [mkAnyOf, isDecidableFragment_obj_unfold, objIsDecidable_unfold]
+    simp [optDec, optListDec, listDec, optAssocDec, a.property, b.property]⟩
+
+/-- Semantic equivalence on `DecidableSchema` over all `WellFormed` JSON values. -/
+def DecidableSchema.Equiv (spec : Specification) (a b : DecidableSchema) : Prop :=
+  SchemaEquivWF spec a.val b.val
+
+/-- `Setoid` packaging `DecidableSchema.Equiv spec`. -/
+def DecidableSchema.setoid (spec : Specification) : Setoid DecidableSchema where
+  r := DecidableSchema.Equiv spec
+  iseqv := ⟨fun _ _ _ => Iff.rfl, fun h v hwf => (h v hwf).symm,
+            fun h1 h2 v hwf => (h1 v hwf).trans (h2 v hwf)⟩
+
+/-- Quotient of the 28-keyword decidable JSON Schema fragment modulo semantic equivalence on
+`WellFormed` JSON values (`SchemaEquivWF spec`). Forms a full Mathlib `BooleanAlgebra` with
+**computable** `DecidableLE` and `DecidableEq` instances backed by `decideSubsumes`! -/
+def DecidableSchemaQuot (spec : Specification) : Type :=
+  Quotient (DecidableSchema.setoid spec)
+
+namespace DecidableSchemaQuot
+
+/-- Canonical projection into `DecidableSchemaQuot spec`. -/
+def mk {spec : Specification} (s : DecidableSchema) : DecidableSchemaQuot spec :=
+  Quotient.mk (DecidableSchema.setoid spec) s
+
+/-- Convenience constructor from a raw `Schema` with a proof `isDecidableFragment s = true`. -/
+def ofSchema {spec : Specification} (s : Schema) (h : isDecidableFragment s = true := by decide) :
+    DecidableSchemaQuot spec :=
+  mk ⟨s, h⟩
+
+/-- Unary induction principle on `DecidableSchemaQuot spec`. -/
+@[elab_as_elim]
+theorem ind {spec : Specification} {motive : DecidableSchemaQuot spec → Prop}
+    (h : ∀ s : DecidableSchema, motive (mk s)) (q : DecidableSchemaQuot spec) : motive q :=
+  Quotient.ind h q
+
+/-- Binary induction principle on `DecidableSchemaQuot spec`. -/
+@[elab_as_elim]
+theorem ind₂ {spec : Specification}
+    {motive : DecidableSchemaQuot spec → DecidableSchemaQuot spec → Prop}
+    (h : ∀ s1 s2 : DecidableSchema, motive (mk s1) (mk s2))
+    (q1 q2 : DecidableSchemaQuot spec) : motive q1 q2 :=
+  Quotient.ind₂ h q1 q2
+
+/-- Semantic validation on well-formed JSON values lifted to `DecidableSchemaQuot spec`. -/
+def validates {spec : Specification} (q : DecidableSchemaQuot spec)
+    (v : { v : Value // v.WellFormed }) : Prop :=
+  Quotient.lift (fun s : DecidableSchema => ValidatesClosed spec s.val v.val)
+    (fun _ _ (h : SchemaEquivWF spec _ _) => propext (h v.val v.property)) q
+
+/-- Evaluation of `validates` on a representative `mk s`. -/
+@[simp]
+theorem validates_mk {spec : Specification} (s : DecidableSchema)
+    (v : { v : Value // v.WellFormed }) :
+    (mk (spec := spec) s).validates v ↔ ValidatesClosed spec s.val v.val :=
+  Iff.rfl
+
+/-- Extensionality for `DecidableSchemaQuot spec`. -/
+@[ext]
+theorem ext {spec : Specification} {q1 q2 : DecidableSchemaQuot spec}
+    (h : ∀ v : { v : Value // v.WellFormed }, q1.validates v ↔ q2.validates v) : q1 = q2 := by
+  induction q1, q2 using ind₂ with
+  | h s1 s2 => exact Quotient.sound fun v hwf => h ⟨v, hwf⟩
+
+/-- Semantic subsumption on `DecidableSchemaQuot spec`. -/
+def le {spec : Specification} (q1 q2 : DecidableSchemaQuot spec) : Prop :=
+  ∀ v : { v : Value // v.WellFormed }, q1.validates v → q2.validates v
+
+private theorem validates_not_iff {spec : Specification}
+    (happ : spec.vocabularies.applicator = true) (a : DecidableSchema) (v : Value) :
+    ValidatesClosed spec (DecidableSchema.not a).val v ↔ ¬ValidatesClosed spec a.val v := by
+  have h1 := isDecidableFragment_props a.val a.property
+  have h2 := isDecidableFragment_props (DecidableSchema.not a).val (DecidableSchema.not a).property
+  rw [← evalFastNoAnnot_iff_validatesClosed spec _ v h2.1 (noVocabSwitch_imp_noSub _ h2.2),
+      ← evalFastNoAnnot_iff_validatesClosed spec _ v h1.1 (noVocabSwitch_imp_noSub _ h1.2)]
+  change evalFastNoAnnot spec.vocabularies (mkNot a.val) v = true ↔ _
+  rw [mkNot, evalFastNoAnnot_obj_unfold, evalValidationFast_eq]
+  have hval : evalValidationB spec.vocabularies { «not» := some a.val } v = true := by
+    unfold evalValidationB; cases spec.vocabularies.validation <;> simp [optBool]
+  rw [hval]
+  cases v <;> simp [happ]
+
+private theorem validates_and_iff {spec : Specification}
+    (happ : spec.vocabularies.applicator = true) (a b : DecidableSchema) (v : Value) :
+    ValidatesClosed spec (DecidableSchema.and a b).val v ↔
+      ValidatesClosed spec a.val v ∧ ValidatesClosed spec b.val v := by
+  have ha := isDecidableFragment_props a.val a.property
+  have hb := isDecidableFragment_props b.val b.property
+  have hab := isDecidableFragment_props (DecidableSchema.and a b).val (DecidableSchema.and a b).property
+  rw [← evalFastNoAnnot_iff_validatesClosed spec _ v hab.1 (noVocabSwitch_imp_noSub _ hab.2),
+      ← evalFastNoAnnot_iff_validatesClosed spec _ v ha.1 (noVocabSwitch_imp_noSub _ ha.2),
+      ← evalFastNoAnnot_iff_validatesClosed spec _ v hb.1 (noVocabSwitch_imp_noSub _ hb.2)]
+  change evalFastNoAnnot spec.vocabularies (mkAllOf [a.val, b.val]) v = true ↔ _
+  rw [mkAllOf, evalFastNoAnnot_obj_unfold, evalValidationFast_eq]
+  have hval : evalValidationB spec.vocabularies { allOf := some [a.val, b.val] } v = true := by
+    unfold evalValidationB; cases spec.vocabularies.validation <;> simp [optBool]
+  rw [hval]
+  cases v <;> simp [happ]
+
+private theorem validates_or_iff {spec : Specification}
+    (happ : spec.vocabularies.applicator = true) (a b : DecidableSchema) (v : Value) :
+    ValidatesClosed spec (DecidableSchema.or a b).val v ↔
+      ValidatesClosed spec a.val v ∨ ValidatesClosed spec b.val v := by
+  have ha := isDecidableFragment_props a.val a.property
+  have hb := isDecidableFragment_props b.val b.property
+  have hab := isDecidableFragment_props (DecidableSchema.or a b).val (DecidableSchema.or a b).property
+  rw [← evalFastNoAnnot_iff_validatesClosed spec _ v hab.1 (noVocabSwitch_imp_noSub _ hab.2),
+      ← evalFastNoAnnot_iff_validatesClosed spec _ v ha.1 (noVocabSwitch_imp_noSub _ ha.2),
+      ← evalFastNoAnnot_iff_validatesClosed spec _ v hb.1 (noVocabSwitch_imp_noSub _ hb.2)]
+  change evalFastNoAnnot spec.vocabularies (mkAnyOf [a.val, b.val]) v = true ↔ _
+  rw [mkAnyOf, evalFastNoAnnot_obj_unfold, evalValidationFast_eq]
+  have hval : evalValidationB spec.vocabularies { anyOf := some [a.val, b.val] } v = true := by
+    unfold evalValidationB; cases spec.vocabularies.validation <;> simp [optBool]
+  rw [hval]
+  cases v <;> simp [happ]
+
+/-- Top element of `DecidableSchemaQuot spec`. -/
+def top {spec : Specification} : DecidableSchemaQuot spec := mk DecidableSchema.top
+
+/-- Bottom element of `DecidableSchemaQuot spec`. -/
+def bot {spec : Specification} : DecidableSchemaQuot spec := mk DecidableSchema.bot
+
+/-- Complement operation on `DecidableSchemaQuot spec`. -/
+def compl {spec : Specification} (happ : spec.vocabularies.applicator = true)
+    (q : DecidableSchemaQuot spec) : DecidableSchemaQuot spec :=
+  Quotient.lift (fun a => mk (DecidableSchema.not a))
+    (fun a1 a2 (h : SchemaEquivWF spec a1.val a2.val) => by
+      apply Quotient.sound
+      intro v hwf
+      rw [validates_not_iff happ, validates_not_iff happ, h v hwf]) q
+
+/-- Meet (intersection / `allOf`) on `DecidableSchemaQuot spec`. -/
+def inf {spec : Specification} (happ : spec.vocabularies.applicator = true)
+    (q1 q2 : DecidableSchemaQuot spec) : DecidableSchemaQuot spec :=
+  Quotient.lift₂ (fun a b => mk (DecidableSchema.and a b))
+    (fun a1 b1 a2 b2 (ha : SchemaEquivWF spec a1.val a2.val) (hb : SchemaEquivWF spec b1.val b2.val) => by
+      apply Quotient.sound
+      intro v hwf
+      rw [validates_and_iff happ, validates_and_iff happ, ha v hwf, hb v hwf]) q1 q2
+
+/-- Join (union / `anyOf`) on `DecidableSchemaQuot spec`. -/
+def sup {spec : Specification} (happ : spec.vocabularies.applicator = true)
+    (q1 q2 : DecidableSchemaQuot spec) : DecidableSchemaQuot spec :=
+  Quotient.lift₂ (fun a b => mk (DecidableSchema.or a b))
+    (fun a1 b1 a2 b2 (ha : SchemaEquivWF spec a1.val a2.val) (hb : SchemaEquivWF spec b1.val b2.val) => by
+      apply Quotient.sound
+      intro v hwf
+      rw [validates_or_iff happ, validates_or_iff happ, ha v hwf, hb v hwf]) q1 q2
+
+/-- Validation semantics of `top`. -/
+@[simp]
+theorem validates_top {spec : Specification} (v : { v : Value // v.WellFormed }) :
+    (top (spec := spec)).validates v ↔ True :=
+  ⟨fun _ => trivial, fun _ => validates_bool_true _ _ v.val⟩
+
+/-- Validation semantics of `bot`. -/
+@[simp]
+theorem validates_bot {spec : Specification} (v : { v : Value // v.WellFormed }) :
+    (bot (spec := spec)).validates v ↔ False :=
+  ⟨fun h => not_validates_bool_false _ _ v.val h, False.elim⟩
+
+/-- Validation semantics of `compl`. -/
+@[simp]
+theorem validates_compl {spec : Specification} (happ : spec.vocabularies.applicator = true)
+    (q : DecidableSchemaQuot spec) (v : { v : Value // v.WellFormed }) :
+    (compl happ q).validates v ↔ ¬q.validates v := by
+  induction q using ind with
+  | h a => exact validates_not_iff happ a v.val
+
+/-- Validation semantics of `inf`. -/
+@[simp]
+theorem validates_inf {spec : Specification} (happ : spec.vocabularies.applicator = true)
+    (q1 q2 : DecidableSchemaQuot spec) (v : { v : Value // v.WellFormed }) :
+    (inf happ q1 q2).validates v ↔ q1.validates v ∧ q2.validates v := by
+  induction q1, q2 using ind₂ with
+  | h a b => exact validates_and_iff happ a b v.val
+
+/-- Validation semantics of `sup`. -/
+@[simp]
+theorem validates_sup {spec : Specification} (happ : spec.vocabularies.applicator = true)
+    (q1 q2 : DecidableSchemaQuot spec) (v : { v : Value // v.WellFormed }) :
+    (sup happ q1 q2).validates v ↔ q1.validates v ∨ q2.validates v := by
+  induction q1, q2 using ind₂ with
+  | h a b => exact validates_or_iff happ a b v.val
+
+/-- Computable subsumption test lifted cleanly to `DecidableSchemaQuot spec`. -/
+def decLe (spec : Specification)
+    [happ : Fact (spec.vocabularies.applicator = true)]
+    [hval : Fact (spec.vocabularies.validation = true)]
+    (q1 q2 : DecidableSchemaQuot spec) : Bool :=
+  Quotient.lift₂ (fun a b => decideSubsumes a.val b.val)
+    (fun a1 b1 a2 b2 (ha : SchemaEquivWF spec a1.val a2.val) (hb : SchemaEquivWF spec b1.val b2.val) => by
+      apply Bool.eq_iff_iff.mpr
+      rw [decideSubsumes_iff spec happ.out hval.out a1.val b1.val a1.property b1.property,
+          decideSubsumes_iff spec happ.out hval.out a2.val b2.val a2.property b2.property]
+      exact ⟨fun h v hwf hv => (hb v hwf).mp (h v hwf ((ha v hwf).mpr hv)),
+             fun h v hwf hv => (hb v hwf).mpr (h v hwf ((ha v hwf).mp hv))⟩)
+    q1 q2
+
+/-- Exact specification of `decLe` against `DecidableSchemaQuot.le`. -/
+theorem decLe_eq_true_iff (spec : Specification)
+    [happ : Fact (spec.vocabularies.applicator = true)]
+    [hval : Fact (spec.vocabularies.validation = true)]
+    (q1 q2 : DecidableSchemaQuot spec) :
+    decLe spec q1 q2 = true ↔ q1.le q2 := by
+  induction q1, q2 using ind₂ with
+  | h a b =>
+    change decideSubsumes a.val b.val = true ↔ _
+    rw [decideSubsumes_iff spec happ.out hval.out a.val b.val a.property b.property]
+    exact ⟨fun h v hv => h v.val v.property hv, fun h v hwf hv => h ⟨v, hwf⟩ hv⟩
+
+end DecidableSchemaQuot
+
+-- Automatic `Fact` instances for Draft 2020-12 and v1 specifications.
+instance : Fact (Specification.draft202012.vocabularies.applicator = true) := ⟨rfl⟩
+instance : Fact (Specification.draft202012.vocabularies.validation = true) := ⟨rfl⟩
+instance : Fact (Specification.v1.vocabularies.applicator = true) := ⟨rfl⟩
+instance : Fact (Specification.v1.vocabularies.validation = true) := ⟨rfl⟩
+
+instance instPartialOrderDecidableSchemaQuot (spec : Specification) :
+    PartialOrder (DecidableSchemaQuot spec) where
+  le := DecidableSchemaQuot.le
+  le_refl _ _ h := h
+  le_trans _ _ _ h12 h23 v hv := h23 v (h12 v hv)
+  le_antisymm _ _ h12 h21 := DecidableSchemaQuot.ext fun v => ⟨h12 v, h21 v⟩
+
+instance instBoundedOrderDecidableSchemaQuot (spec : Specification) :
+    BoundedOrder (DecidableSchemaQuot spec) where
+  top := DecidableSchemaQuot.top
+  bot := DecidableSchemaQuot.bot
+  le_top _ v _ := (DecidableSchemaQuot.validates_top v).mpr trivial
+  bot_le _ v hv := False.elim ((DecidableSchemaQuot.validates_bot v).mp hv)
+
+instance instNontrivialDecidableSchemaQuot (spec : Specification) :
+    Nontrivial (DecidableSchemaQuot spec) :=
+  ⟨⟨⊥, ⊤, fun h => by
+    have hv := congrArg (fun q : DecidableSchemaQuot spec => q.validates ⟨.null, by simp [Value.WellFormed]⟩) h
+    have ht : (⊤ : DecidableSchemaQuot spec).validates ⟨.null, by simp [Value.WellFormed]⟩ :=
+      (DecidableSchemaQuot.validates_top _).mpr trivial
+    rw [← hv] at ht
+    exact (DecidableSchemaQuot.validates_bot _).mp ht⟩⟩
+
+/-- Order-embedding of `DecidableSchemaQuot spec` into `Set { v : Value // v.WellFormed }`. -/
+def decidableSchemaQuotExtensionEmb (spec : Specification) :
+    DecidableSchemaQuot spec ↪o Set { v : Value // v.WellFormed } :=
+  OrderEmbedding.ofMapLEIff (fun q => { v | q.validates v }) fun _ _ => Iff.rfl
+
+/-- **Mathlib `BooleanAlgebra` on the 28-Keyword Decidable Fragment (`DecidableSchemaQuot spec`)**:
+gives standard Mathlib `⊤`, `⊥`, `⊓`, `⊔`, `ᶜ`, `\`, `⇨`, `∆`, `Finset.inf`, `Finset.sup` on the
+decidable sublattice of JSON Schema! -/
+instance instBooleanAlgebraDecidableSchemaQuot (spec : Specification)
+    [happ : Fact (spec.vocabularies.applicator = true)] :
+    BooleanAlgebra (DecidableSchemaQuot spec) where
+  inf := DecidableSchemaQuot.inf happ.out
+  sup := DecidableSchemaQuot.sup happ.out
+  compl := DecidableSchemaQuot.compl happ.out
+  sdiff a b := DecidableSchemaQuot.inf happ.out a (DecidableSchemaQuot.compl happ.out b)
+  himp a b := DecidableSchemaQuot.sup happ.out b (DecidableSchemaQuot.compl happ.out a)
+  inf_le_left _ _ v hv := ((DecidableSchemaQuot.validates_inf happ.out _ _ v).mp hv).1
+  inf_le_right _ _ v hv := ((DecidableSchemaQuot.validates_inf happ.out _ _ v).mp hv).2
+  le_inf _ _ _ h1 h2 v hv := (DecidableSchemaQuot.validates_inf happ.out _ _ v).mpr ⟨h1 v hv, h2 v hv⟩
+  le_sup_left _ _ v hv := (DecidableSchemaQuot.validates_sup happ.out _ _ v).mpr (Or.inl hv)
+  le_sup_right _ _ v hv := (DecidableSchemaQuot.validates_sup happ.out _ _ v).mpr (Or.inr hv)
+  sup_le _ _ _ h1 h2 v hv := by
+    rcases (DecidableSchemaQuot.validates_sup happ.out _ _ v).mp hv with h | h
+    · exact h1 v h
+    · exact h2 v h
+  le_sup_inf a b c v hv := by
+    rcases (DecidableSchemaQuot.validates_inf happ.out _ _ v).mp hv with ⟨h1, h2⟩
+    rcases (DecidableSchemaQuot.validates_sup happ.out _ _ v).mp h1 with ha | hb
+    · exact (DecidableSchemaQuot.validates_sup happ.out _ _ v).mpr (Or.inl ha)
+    · rcases (DecidableSchemaQuot.validates_sup happ.out _ _ v).mp h2 with ha | hc
+      · exact (DecidableSchemaQuot.validates_sup happ.out _ _ v).mpr (Or.inl ha)
+      · exact (DecidableSchemaQuot.validates_sup happ.out _ _ v).mpr
+          (Or.inr ((DecidableSchemaQuot.validates_inf happ.out _ _ v).mpr ⟨hb, hc⟩))
+  inf_compl_le_bot a v hv := by
+    rcases (DecidableSchemaQuot.validates_inf happ.out _ _ v).mp hv with ⟨ha, hna⟩
+    exact False.elim (((DecidableSchemaQuot.validates_compl happ.out _ v).mp hna) ha)
+  top_le_sup_compl a v _ :=
+    (DecidableSchemaQuot.validates_sup happ.out _ _ v).mpr <| by
+      by_cases h : a.validates v
+      · exact Or.inl h
+      · exact Or.inr ((DecidableSchemaQuot.validates_compl happ.out _ v).mpr h)
+  le_top _ v _ := (DecidableSchemaQuot.validates_top v).mpr trivial
+  bot_le _ v hv := False.elim ((DecidableSchemaQuot.validates_bot v).mp hv)
+  sdiff_eq _ _ := rfl
+  himp_eq _ _ := rfl
+
+/-- **Computable Mathlib `DecidableLE` on `DecidableSchemaQuot spec`**:
+decides `q1 ≤ q2` in the Mathlib `BooleanAlgebra` using our verified `decideSubsumes` decider! -/
+instance instDecidableLEDecidableSchemaQuot (spec : Specification)
+    [Fact (spec.vocabularies.applicator = true)]
+    [Fact (spec.vocabularies.validation = true)] :
+    DecidableLE (DecidableSchemaQuot spec) :=
+  fun q1 q2 =>
+    decidable_of_iff (DecidableSchemaQuot.decLe spec q1 q2 = true)
+      (DecidableSchemaQuot.decLe_eq_true_iff spec q1 q2)
+
+/-- **Computable Mathlib `DecidableEq` on `DecidableSchemaQuot spec`**:
+decides literal equality `q1 = q2` in the Mathlib `BooleanAlgebra` using `decideSubsumes`! -/
+instance instDecidableEqDecidableSchemaQuot (spec : Specification)
+    [Fact (spec.vocabularies.applicator = true)]
+    [Fact (spec.vocabularies.validation = true)] :
+    DecidableEq (DecidableSchemaQuot spec) :=
+  fun q1 q2 =>
+    decidable_of_iff
+      ((DecidableSchemaQuot.decLe spec q1 q2 && DecidableSchemaQuot.decLe spec q2 q1) = true)
+      (by
+        rw [Bool.and_eq_true, DecidableSchemaQuot.decLe_eq_true_iff,
+            DecidableSchemaQuot.decLe_eq_true_iff]
+        exact ⟨fun ⟨h12, h21⟩ => DecidableSchemaQuot.ext fun v => ⟨h12 v, h21 v⟩,
+               fun h => h ▸ ⟨fun _ hv => hv, fun _ hv => hv⟩⟩)
+
+/-- Injective `BoundedLatticeHom` embedding `DecidableSchemaQuot spec` into
+`Set { v : Value // v.WellFormed }`. -/
+def decidableSchemaQuotExtensionHom (spec : Specification)
+    [happ : Fact (spec.vocabularies.applicator = true)] :
+    BoundedLatticeHom (DecidableSchemaQuot spec) (Set { v : Value // v.WellFormed }) where
+  toFun q := { v | q.validates v }
+  map_sup' _ _ := Set.ext fun v => DecidableSchemaQuot.validates_sup happ.out _ _ v
+  map_inf' _ _ := Set.ext fun v => DecidableSchemaQuot.validates_inf happ.out _ _ v
+  map_top' := Set.ext fun v => DecidableSchemaQuot.validates_top v
+  map_bot' := Set.ext fun v => DecidableSchemaQuot.validates_bot v
+
+/-- `decidableSchemaQuotExtensionHom` is injective. -/
+theorem decidableSchemaQuotExtensionHom_injective (spec : Specification)
+    [Fact (spec.vocabularies.applicator = true)] :
+    Function.Injective (decidableSchemaQuotExtensionHom spec) := by
+  intro q1 q2 h
+  apply DecidableSchemaQuot.ext
+  intro v
+  exact iff_of_eq (congrArg (fun S : Set _ => v ∈ S) h)
+
+/-- Set-theoretic view of `decideSat`: `decideSat s` succeeds iff `validatesSet spec s ∩ {v | v.WellFormed}`
+is `Set.Nonempty`. -/
+theorem decideSat_isSat_iff_set_nonempty (spec : Specification)
+    (happ : spec.vocabularies.applicator = true) (hval : spec.vocabularies.validation = true)
+    (s : Schema) (hdec : isDecidableFragment s = true) :
+    (match decideSat s with | .sat _ => true | .unsat => false) = true ↔
+      (validatesSet spec s ∩ { v : Value | v.WellFormed }).Nonempty := by
+  cases h : decideSat s with
+  | sat w =>
+    have ⟨hwf, hv⟩ := decideSat_sat spec happ hval s hdec h
+    exact ⟨fun _ => ⟨w, hv, hwf⟩, fun _ => rfl⟩
+  | unsat =>
+    have hnu := decideSat_unsat spec happ hval s hdec h
+    exact ⟨fun hf => Bool.noConfusion hf, fun ⟨v, hv, hwf⟩ => False.elim (hnu ⟨v, hwf, hv⟩)⟩
+
+/-- Set-theoretic view of `decideSubsumes`: `decideSubsumes s1 s2 = true` iff the well-formed
+extension of `s1` is a subset of `validatesSet spec s2`. -/
+theorem decideSubsumes_iff_wfSet_subset (spec : Specification)
+    (happ : spec.vocabularies.applicator = true) (hval : spec.vocabularies.validation = true)
+    (s1 s2 : Schema) (hdec1 : isDecidableFragment s1 = true) (hdec2 : isDecidableFragment s2 = true) :
+    decideSubsumes s1 s2 = true ↔
+      (validatesSet spec s1 ∩ { v : Value | v.WellFormed }) ⊆ validatesSet spec s2 := by
+  rw [decideSubsumes_iff spec happ hval s1 s2 hdec1 hdec2]
+  exact ⟨fun h v ⟨hv1, hwf⟩ => h v hwf hv1, fun h v hwf hv1 => h ⟨hv1, hwf⟩⟩
+
+/-- Set-theoretic view of `decideEquiv`: `decideEquiv s1 s2 = true` iff `s1` and `s2` have equal
+well-formed extension sets. -/
+theorem decideEquiv_iff_wfSet_eq (spec : Specification)
+    (happ : spec.vocabularies.applicator = true) (hval : spec.vocabularies.validation = true)
+    (s1 s2 : Schema) (hdec1 : isDecidableFragment s1 = true) (hdec2 : isDecidableFragment s2 = true) :
+    decideEquiv s1 s2 = true ↔
+      (validatesSet spec s1 ∩ { v : Value | v.WellFormed }) =
+      (validatesSet spec s2 ∩ { v : Value | v.WellFormed }) := by
+  rw [decideEquiv_iff spec happ hval s1 s2 hdec1 hdec2]
+  constructor
+  · intro h; ext v; exact ⟨fun ⟨hv1, hwf⟩ => ⟨(h v hwf).mp hv1, hwf⟩,
+                           fun ⟨hv2, hwf⟩ => ⟨(h v hwf).mpr hv2, hwf⟩⟩
+  · intro h v hwf
+    constructor
+    · intro hv1; exact (Set.ext_iff.mp h v |>.mp ⟨hv1, hwf⟩).1
+    · intro hv2; exact (Set.ext_iff.mp h v |>.mpr ⟨hv2, hwf⟩).1
+
+end DecidableSublattice
+
+/-! ### 8. Official Meta-Schema Adequacy, Self-Validation & Dialect Separation in `Set Value` -/
+
+section MetaschemaSets
+
+/-- Set-theoretic restatement of Draft 2020-12 typed-AST adequacy: every well-typed
+`Draft202012.Schema` satisfying `Draft202012MetaCompliant` belongs to `validatesSetIn` of the
+official Draft 2020-12 meta-schema. -/
+theorem draft202012_typed_ast_mem_validatesSetIn (s : Draft202012.Schema)
+    (hcomp : Draft202012MetaCompliant s) :
+    s.toValue ∈ validatesSetIn Registry.standardMetaschemas draft202012MetaCtx
+      Referencing.Metaschemas.draft202012SchemaTyped.toCore :=
+  draft202012_typed_ast_adequate s hcomp
+
+/-- The official Draft 2020-12 meta-schema belongs to its own `validatesSetIn`. -/
+theorem draft202012_metaschema_self_mem_validatesSetIn :
+    Referencing.Metaschemas.draft202012SchemaTyped.toValue ∈
+      validatesSetIn Registry.standardMetaschemas draft202012MetaCtx
+        Referencing.Metaschemas.draft202012SchemaTyped.toCore :=
+  draft202012_metaschema_self_validates
+
+/-- Set-theoretic restatement of JSON Schema v1 typed-AST adequacy: every well-typed `V1.Schema`
+satisfying `V1MetaCompliant` belongs to `validatesSetIn` of the official JSON Schema v1 meta-schema. -/
+theorem v1_typed_ast_mem_validatesSetIn (s : V1.Schema)
+    (hcomp : V1MetaCompliant s) :
+    s.toValue ∈ validatesSetIn Registry.standardMetaschemas v1MetaCtx
+      Referencing.Metaschemas.v1SchemaTyped.toCore :=
+  v1_typed_ast_adequate s hcomp
+
+/-- The official JSON Schema v1 meta-schema belongs to its own `validatesSetIn`. -/
+theorem v1_metaschema_self_mem_validatesSetIn :
+    Referencing.Metaschemas.v1SchemaTyped.toValue ∈
+      validatesSetIn Registry.standardMetaschemas v1MetaCtx
+        Referencing.Metaschemas.v1SchemaTyped.toCore :=
+  v1_metaschema_self_validates
+
+/-- Set-inequality separation of Draft 2020-12 vs v1 (`$ref` targeting `$dynamicAnchor`). -/
+theorem validatesSetIn_draft202012_ne_v1_ref_dynamicAnchor :
+    ∃ (baseUri : String) (s : Schema) (mkReg : Specification → Registry),
+      validatesSetIn (mkReg Specification.draft202012) (singletonCtx baseUri Specification.draft202012) s ≠
+      validatesSetIn (mkReg Specification.v1) (singletonCtx baseUri Specification.v1) s := by
+  rcases draft202012_vs_v1_ref_dynamicAnchor_separation with ⟨baseUri, s, mkReg, v, h2020, hv1⟩
+  exact ⟨baseUri, s, mkReg, fun heq => hv1 ((Set.ext_iff.mp heq v).mp h2020)⟩
+
+/-- Set-inequality separation of Draft 2020-12 vs v1 (unbookended `$dynamicRef`). -/
+theorem validatesSetIn_draft202012_ne_v1_dynamicRef_bookend :
+    ∃ (outerUri : String) (outerSch : Schema) (mkReg : Specification → Registry),
+      validatesSetIn (mkReg Specification.draft202012) (singletonCtx outerUri Specification.draft202012) outerSch ≠
+      validatesSetIn (mkReg Specification.v1) (singletonCtx outerUri Specification.v1) outerSch := by
+  rcases draft202012_vs_v1_dynamicRef_bookend_separation with
+    ⟨outerUri, outerSch, mkReg, vInt, _, h2020Int, _, _, hnotV1Int⟩
+  exact ⟨outerUri, outerSch, mkReg, fun heq => hnotV1Int ((Set.ext_iff.mp heq vInt).mp h2020Int)⟩
+
+/-- Set-inequality separation of Draft 2020-12 vs v1 (custom meta-schema `$vocabulary`). -/
+theorem validatesSetIn_draft202012_ne_v1_vocabulary :
+    ∃ (metaUri : String) (s : Schema) (mkReg : Specification → Registry),
+      let spec2020 := (mkReg Specification.draft202012).resolveSpecification Specification.draft202012 (some metaUri)
+      let specV1 := (mkReg Specification.v1).resolveSpecification Specification.v1 (some metaUri)
+      validatesSetIn (mkReg Specification.draft202012) (singletonCtx "" spec2020) s ≠
+      validatesSetIn (mkReg Specification.v1) (singletonCtx "" specV1) s := by
+  rcases draft202012_vs_v1_vocabulary_separation with ⟨metaUri, s, mkReg, v, _, _, h2020, hv1⟩
+  exact ⟨metaUri, s, mkReg, fun heq => hv1 ((Set.ext_iff.mp heq v).mp h2020)⟩
+
+end MetaschemaSets
 
 end JsonschemaInterop.Mathlib

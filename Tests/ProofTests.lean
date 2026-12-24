@@ -25,7 +25,7 @@ at compile time that:
 namespace ProofTests
 
 open Jsonschema Jsonschema.Referencing Jsonschema.Spec Jsonschema.Eval
-open Jsonschema.Optimize Jsonschema.Theorems
+open Jsonschema.Optimize
 
 /-! ### 1. Automatic Guardedness (`jsonschema_wf`) & Proof-Carrying Validation -/
 
@@ -336,13 +336,13 @@ private theorem verboseSchemaA_noSub : noSubVocabSwitch verboseSchemaA = true :=
 theorem verboseA_iff_simplifiedB_202012 (v : Value) :
     ValidatesClosed Specification.draft202012 verboseSchemaA v ↔
     ValidatesClosed Specification.draft202012 simplifiedSchemaB v :=
-  (simplify_equiv Specification.draft202012 verboseSchemaA rfl rfl (by decide) verboseSchemaA_noSub v).symm
+  (simplify_validatesClosed_iff Specification.draft202012 verboseSchemaA v rfl rfl (by decide) verboseSchemaA_noSub).symm
 
 /-- Same theorem for JSON Schema **v1**! -/
 theorem verboseA_iff_simplifiedB_v1 (v : Value) :
     ValidatesClosed Specification.v1 verboseSchemaA v ↔
     ValidatesClosed Specification.v1 simplifiedSchemaB v :=
-  (simplify_equiv Specification.v1 verboseSchemaA rfl rfl (by decide) verboseSchemaA_noSub v).symm
+  (simplify_validatesClosed_iff Specification.v1 verboseSchemaA v rfl rfl (by decide) verboseSchemaA_noSub).symm
 
 /-- Unsatisfiable numeric bounds (`type: "number", minimum: 10, maximum: 5`) collapse to `false`. -/
 def unsatRangeSchema : Schema :=
@@ -360,7 +360,7 @@ theorem unsatRange_simplifies_to_false : simplify unsatRangeSchema = .bool false
 theorem unsatRange_never_valid (v : Value) :
     ¬ValidatesClosed Specification.draft202012 unsatRangeSchema v := by
   intro hv
-  have h := (simplify_equiv Specification.draft202012 unsatRangeSchema rfl rfl (by decide) (by rfl) v).mpr hv
+  have h := (simplify_validatesClosed_iff Specification.draft202012 unsatRangeSchema v rfl rfl (by decide) (by rfl)).mpr hv
   rw [unsatRange_simplifies_to_false] at h
   exact not_validates_bool_false _ _ v h
 
@@ -368,98 +368,21 @@ theorem unsatRange_never_valid (v : Value) :
 theorem compiled_verboseA_iff (v : Value) :
     evalCompiled (compilePure Specification.draft202012.vocabularies verboseSchemaA) v = true ↔
     ValidatesClosed Specification.draft202012 verboseSchemaA v :=
-  compiled_validates_iff Specification.draft202012 verboseSchemaA v (by decide) verboseSchemaA_noSub
+  evalCompiled_iff_validatesClosed Specification.draft202012 verboseSchemaA v (by decide) verboseSchemaA_noSub
 
-/-! ### 4. Algebraic Laws & Representation Invariances -/
+/-! ### 4. Core Simplifier & Full-Spec Representation Invariances -/
 
-/-- De Morgan's Law on concrete schemas (now completely unconditional — ZERO `mayNeedAnnotations` / `noVocabSwitch`!). -/
-theorem deMorgan_example :
-    SchemaEquiv Specification.draft202012
-      (mkNot (mkAllOf [mkType .string, mkType .number]))
-      (mkAnyOf [mkNot (mkType .string), mkNot (mkType .number)]) :=
-  deMorgan_allOf rfl (mkType .string) (mkType .number)
-
-/-- JSON numeric equivalence invariance: `1` and `1.00` validate identically under `verboseSchemaA`
-(now unconditional — ZERO `mayNeedAnnotations` or `noSubVocabSwitch` restrictions!). -/
-theorem one_equiv_one_point_zero_zero :
-    ValidatesClosed Specification.draft202012 verboseSchemaA (.num (Decimal.ofInt 1)) ↔
-    ValidatesClosed Specification.draft202012 verboseSchemaA (.num (Decimal.mk 100 2)) :=
-  validatesClosed_of_decimal_eqv Specification.draft202012 verboseSchemaA (by decide)
-
-/-- JSON object key-order invariance: `{"name": "Alice", "age": 30}` and `{"age": 30, "name": "Alice"}`
-validate identically under `userProfileSchema` (now unconditional on the schema, with key uniqueness
-of the permuted object derived automatically!). -/
-theorem key_order_invariance_example :
-    ValidatesClosed Specification.draft202012 userProfileSchema
-      (.obj [("name", .str "Alice"), ("age", .num (Decimal.ofInt 30))]) ↔
-    ValidatesClosed Specification.draft202012 userProfileSchema
-      (.obj [("age", .num (Decimal.ofInt 30)), ("name", .str "Alice")]) := by
-  apply validatesClosed_of_obj_perm Specification.draft202012 userProfileSchema
-  · rw [Value.wellFormed_obj_iff]
-    refine ⟨by simp [Value.UniqueKeys], fun kv hk => ?_⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl <;> simp [Value.WellFormed]
-  · exact List.Perm.swap _ _ []
-
-/-- **Double Negation Elimination (concrete)**: `{"not": {"not": {"type": "integer"}}} ≡ {"type": "integer"}`. -/
-theorem not_not_integer_equiv :
-    SchemaEquiv Specification.draft202012
-      (mkNot (mkNot (mkType .integer)))
-      (mkType .integer) :=
-  not_not_equiv rfl rfl
-
-/-- **Full-Spec Double Negation on a Recursive `$ref: "#"` Schema**:
-even for the cyclic `linkedListSchema`, `{"not": {"not": linkedListSchema}}` validates
-the exact same JSON instances as `linkedListSchema` (NO termination proof needed!). -/
-theorem not_not_linkedList_validates_iff (v : Value) :
-    Validates listRegistry listRootCtx (mkNot (mkNot linkedListSchema)) v ↔
-    Validates listRegistry listRootCtx linkedListSchema v :=
-  validates_not_not_iff listRegistry listRootCtx rfl rfl v
-
-/-- The verified optimizer now actively collapses `{"not": {"not": {"type": "integer"}}}` to `{"type": "integer"}`! -/
+/-- The verified optimizer actively collapses `{"not": {"not": {"type": "integer"}}}` to `{"type": "integer"}`! -/
 theorem simplify_not_not_integer_eq :
-    simplify (mkNot (mkNot (mkType .integer))) = mkType .integer := by
-  simp only [simplify, mkNot, mkType, bottomUp_obj_unfold,
+    simplify (.obj { «not» := some (.obj { «not» := some (.obj { «type» := some [.integer] }) }) }) =
+    .obj { «type» := some [.integer] } := by
+  simp only [simplify, bottomUp_obj_unfold,
     simplifyLocal, simplifyBoolLocal, pruneDeadKeywordsLocal, tightenBoundsLocal,
     Option.map]
   rfl
 
-/-- Duplicate `oneOf` unsatisfiability: `{"oneOf": [{"type": "integer"}, {"type": "integer"}]} ≡ false`
-(now completely unconditional!). -/
-theorem oneOf_dup_integer_unsat :
-    SchemaEquiv Specification.draft202012
-      (mkOneOf [mkType .integer, mkType .integer])
-      (.bool false) :=
-  oneOf_dup_unsat rfl (mkType .integer)
-
-/-- Completeness of JSON's 6 primitive types: all 6 types together are equivalent to `true`. -/
-theorem all_six_types_true :
-    SchemaEquiv Specification.draft202012
-      (mkTypes [.null, .boolean, .object, .array, .number, .string])
-      (.bool true) :=
-  type_all_six_equiv_true Specification.draft202012
-
-/-- Divisibility subsumption: `{"multipleOf": 6}` subsumes `{"multipleOf": 3}` (without redundant `hp1`!). -/
-theorem multipleOf_6_subsumes_3 :
-    SchemaSubsumes Specification.draft202012
-      (mkMultipleOf (Decimal.ofInt 6))
-      (mkMultipleOf (Decimal.ofInt 3)) :=
-  multipleOf_div_subsumes Specification.draft202012 (by decide) ⟨2, rfl⟩
-
-/-- Implication equivalence: `{"if": {"type": "integer"}, "then": {"minimum": 0}}`
-is equivalent to `{"anyOf": [{"not": {"type": "integer"}}, {"minimum": 0}]}` under full-spec `Validates`. -/
-theorem ifThen_implies_anyOf_example (v : Value) :
-    Validates Registry.empty draft202012Ctx
-      (mkIfThenElse (mkType .integer) (some (mkMin (Decimal.ofInt 0))) none) v ↔
-    Validates Registry.empty draft202012Ctx
-      (mkAnyOf [mkNot (mkType .integer), mkMin (Decimal.ofInt 0)]) v :=
-  validates_ifThen_iff_anyOf Registry.empty draft202012Ctx rfl rfl
-    (Terminates.of_guarded (by jsonschema_wf)) rfl
-    (Terminates.of_guarded (by jsonschema_wf))
-
-/-- Schema using `unevaluatedProperties: false` (impossible for the old `evalFastNoAnnot`-based
-invariance theorems, now handled unconditionally by full-spec `validatesClosed_of_value_eqv`
-and `draft202012_iff_v1_of_selfContained`!). -/
+/-- Schema using `unevaluatedProperties: false` (handled unconditionally by full-spec
+`validatesClosed_of_value_eqv` and `draft202012_iff_v1_of_selfContained`). -/
 def unevalNestedSchema : Schema :=
   .obj {
     «type» := some [.object]
@@ -528,22 +451,6 @@ theorem dialect_agreement_uneval_example (v : Value) :
     ValidatesClosed Specification.v1 unevalNestedSchema v :=
   draft202012_iff_v1_of_selfContained unevalNestedSchema v (by decide) (by decide)
 
-/-- **Non-Congruence Counterexample**: double negation breaks `unevaluatedProperties`! -/
-theorem non_congruence_not_not_confirmed :
-    ValidatesClosed Specification.draft202012
-      (.obj {
-        allOf := some [.obj { properties := some [("a", .bool true)] }]
-        unevaluatedProperties := some (.bool false)
-      })
-      (.obj [("a", .num (Decimal.ofInt 1))]) ∧
-    ¬ValidatesClosed Specification.draft202012
-      (.obj {
-        allOf := some [mkNot (mkNot (.obj { properties := some [("a", .bool true)] }))]
-        unevaluatedProperties := some (.bool false)
-      })
-      (.obj [("a", .num (Decimal.ofInt 1))]) :=
-  not_not_breaks_unevaluatedProperties
-
 /-! ### 5. Dialect-Specific Typed Schemas, Strict Deserialization, Round-Trips & Typed Decoding -/
 
 /-- A typed Draft 2020-12 schema using refined keyword types (`PosDecimal`, `TypeConstraint`,
@@ -611,7 +518,8 @@ theorem typedV1_compiled_iff (v : Value) :
 theorem typedV1_decimal_eqv :
     V1.ValidatesClosed typedV1Schema (.num (Decimal.ofInt 10)) ↔
     V1.ValidatesClosed typedV1Schema (.num (Decimal.mk 1000 2)) :=
-  v1_of_decimal_eqv typedV1Schema (by decide)
+  validatesClosed_of_value_eqv Specification.v1 typedV1Schema.toCore
+    (by simp [Value.WellFormed]) (by simp [Value.WellFormed]) (by rw [Value.eqv.eq_def]; decide)
 
 /-- Strict deserialization rejects `multipleOf: 0` (`PosDecimal` enforces `> 0`). -/
 theorem reject_zero_multipleOf :
@@ -979,93 +887,6 @@ theorem simplify_inlinedOrder_collapses_allOf :
     pruneDeadKeywordsLocal, tightenBoundsLocal, Option.map, List.map]
   rfl
 
-/-! ### 7. Semantic Equivalence Quotients (`SchemaQuot`, `SchemaQuotIn`, `TotalSchemaQuot`, Dialect Quotients) -/
-
-/-- Literal equality in `SchemaQuot`: `⟦{"not": {"not": {"type": "integer"}}}⟧ = ⟦{"type": "integer"}⟧`. -/
-theorem quot_not_not_integer_eq :
-    SchemaQuot.mk (spec := Specification.draft202012) (mkNot (mkNot (mkType .integer))) =
-    SchemaQuot.mk (mkType .integer) :=
-  SchemaQuot.mk_not_not_eq rfl rfl
-
-/-- Literal equality in `SchemaQuotIn` even for the **recursive `$ref: "#"` linked-list schema**! -/
-theorem quotIn_not_not_linkedList_eq :
-    SchemaQuotIn.mk (reg := listRegistry) (ctx := listRootCtx) (mkNot (mkNot linkedListSchema)) =
-    SchemaQuotIn.mk linkedListSchema :=
-  SchemaQuotIn.mk_not_not_eq rfl rfl
-
-/-- Literal equality in `SchemaQuot` for the verified simplifier: `⟦simplifiedSchemaB⟧ = ⟦verboseSchemaA⟧`. -/
-theorem quot_simplify_verboseA_eq :
-    SchemaQuot.mk (spec := Specification.draft202012) simplifiedSchemaB =
-    SchemaQuot.mk verboseSchemaA :=
-  SchemaQuot.mk_simplify_eq verboseSchemaA rfl rfl (by decide) verboseSchemaA_noSub
-
-/-- Literal equality in `SchemaQuotIn` for verified `$defs`/`$ref` inlining: `⟦inlinedOrderSchema⟧ = ⟦modularOrderSchema⟧`. -/
-theorem quotIn_inlinedOrder_eq :
-    SchemaQuotIn.mk (reg := singletonRegistry "https://example.com/order" Specification.draft202012 modularOrderSchema)
-                    (ctx := singletonCtx "https://example.com/order" Specification.draft202012)
-                    inlinedOrderSchema =
-    SchemaQuotIn.mk modularOrderSchema :=
-  SchemaQuotIn.mk_inlineLocalDefs_eq
-    (baseUri := "https://example.com/order")
-    (res := { baseUri := "https://example.com/order"
-              spec := Specification.draft202012
-              contents := .bool true
-              schema := modularOrderSchema })
-    (by simp [singletonRegistry, Std.HashMap.get?_eq_getElem?])
-    rfl rfl rfl rfl rfl rfl
-    inlineLocalDefs_modularOrder_eq
-
-/-- Partial-order subsumption in `SchemaQuot`: `⟦integer⟧ ≤ ⟦number⟧` and `⟦multipleOf 6⟧ ≤ ⟦multipleOf 3⟧`. -/
-theorem quot_integer_le_number :
-    SchemaQuot.mk (spec := Specification.draft202012) (mkType .integer) ≤
-    SchemaQuot.mk (mkType .number) :=
-  integer_subsumes_number Specification.draft202012
-
-theorem quot_multipleOf_6_le_3 :
-    SchemaQuot.mk (spec := Specification.draft202012) (mkMultipleOf (Decimal.ofInt 6)) ≤
-    SchemaQuot.mk (mkMultipleOf (Decimal.ofInt 3)) :=
-  multipleOf_6_subsumes_3
-
-/-- Literal equalities directly in the typed dialect quotients `Draft202012.SchemaQuot` and `V1.SchemaQuot`! -/
-theorem draft202012_quot_simplify_eq :
-    Draft202012.SchemaQuot.mk simplifiedDraftSchema =
-    Draft202012.SchemaQuot.mk redundantDraftSchema :=
-  Draft202012.SchemaQuot.mk_eq_mk redundantDraft_equiv_simplified
-
-theorem v1_quot_simplify_eq :
-    V1.SchemaQuot.mk simplifiedV1Literal =
-    V1.SchemaQuot.mk redundantV1Literal :=
-  V1.SchemaQuot.mk_eq_mk redundantV1Literal_equiv_simplified
-
-/-- Boolean algebra operations on `TotalSchemaQuot` (even on a recursive `$ref: "#"` schema!). -/
-def qLinkedList : TotalSchemaQuot listRegistry listRootCtx :=
-  TotalSchemaQuot.ofGuarded linkedListSchema rfl linkedListGuarded
-
-theorem qLinkedList_compl_compl :
-    TotalSchemaQuot.compl rfl (TotalSchemaQuot.compl rfl qLinkedList) = qLinkedList :=
-  TotalSchemaQuot.compl_compl rfl qLinkedList
-
-/-- Algebraic rewriting via `rw` inside the `TotalSchemaQuot` Boolean algebra:
-`¬(integer ∧ string) = (¬integer ∨ ¬string)`. -/
-theorem totalQuot_deMorgan_example :
-    let qInt : TotalSchemaQuot Registry.empty draft202012Ctx :=
-      TotalSchemaQuot.ofGuarded (mkType .integer)
-    let qStr : TotalSchemaQuot Registry.empty draft202012Ctx :=
-      TotalSchemaQuot.ofGuarded (mkType .string)
-    TotalSchemaQuot.compl rfl (TotalSchemaQuot.inf rfl qInt qStr) =
-    TotalSchemaQuot.sup rfl (TotalSchemaQuot.compl rfl qInt) (TotalSchemaQuot.compl rfl qStr) :=
-  TotalSchemaQuot.compl_inf rfl _ _
-
-/-- Non-congruence directly on `SchemaQuot`: equal elements can diverge inside `unevaluatedProperties`. -/
-theorem quot_non_congruence_check :
-    let s1 : Schema := .obj { properties := some [("a", .bool true)] }
-    let s2 : Schema := mkNot (mkNot s1)
-    let ctxWrap (s : Schema) : Schema :=
-      .obj { allOf := some [s], unevaluatedProperties := some (.bool false) }
-    SchemaQuot.mk (spec := Specification.draft202012) s1 = SchemaQuot.mk s2 ∧
-    SchemaQuot.mk (spec := Specification.draft202012) (ctxWrap s1) ≠ SchemaQuot.mk (ctxWrap s2) :=
-  SchemaQuot.not_congruence_unevaluatedProperties
-
 /-! ### 7b. Tier-3 Node-Table IR & Adversarial Safety Regression Guards -/
 
 -- Single-node self-recursive `"$ref": "#"` must compile to Tier-3 `CompiledProgram`!
@@ -1189,7 +1010,7 @@ def ccvLinkedList : CertifiedCompiledValidator listRegistry listRootCtx linkedLi
 #guard (decide (DialectSchema.draft202012 literalUserSchema = DialectSchema.draft202012 literalUserSchema) == true)
 #guard (decide ((DecodeError.runtimeError "x") = (DecodeError.runtimeError "x")) == true)
 
-/-! ### 7d. P2b: Generalized Theorems, Recursive Dialect Agreement, Annotation Congruence & Hardened `Guarded` -/
+/-! ### 7d. Unicode Exactness & Hardened `Guarded` / Multi-Resource Recursion Tests -/
 
 -- All 14 Unicode general-category range tables are KERNEL-PROVED `RangesSorted` in `Unicode.lean`
 -- (`letterRanges_sorted` .. `otherRanges_sorted`), proving `inRanges` binary search exact!
@@ -1198,55 +1019,6 @@ theorem unicode_letter_exact (c : Char) :
       ∃ (i : Nat) (hi : i < Unicode.letterRanges.size),
         Unicode.letterRanges[i].1 ≤ c.val ∧ c.val ≤ Unicode.letterRanges[i].2 :=
   Unicode.inRanges_iff Unicode.letterRanges Unicode.letterRanges_sorted c
-
-/-- **Recursive Draft 2020-12 ↔ v1 Dialect Agreement** on the self-recursive `"$ref": "#"` linked-list
-schema — discharged by `by decide` (pure structural `noDialectSwitch`), unified with `singletonRegistry`! -/
-theorem linkedList_draft202012_iff_v1 (v : Value) :
-    Validates (singletonRegistry listUri Specification.draft202012 linkedListSchema)
-              (singletonCtx listUri Specification.draft202012) linkedListSchema v ↔
-    Validates (singletonRegistry listUri Specification.v1 linkedListSchema)
-              (singletonCtx listUri Specification.v1) linkedListSchema v :=
-  recursive_draft202012_iff_v1 listUri linkedListSchema v (by decide) (by decide) (by decide)
-
-/-- **Recursive Draft 2020-12 ↔ v1 Dialect Agreement** on the mutually-recursive `#/$defs/...`
-binary-tree schema — all 3 hypotheses discharged directly by `by decide`! -/
-theorem binaryTree_draft202012_iff_v1 (v : Value) :
-    Validates (singletonRegistry "https://example.com/tree" Specification.draft202012 binaryTreeSchema)
-              (singletonCtx "https://example.com/tree" Specification.draft202012) binaryTreeSchema v ↔
-    Validates (singletonRegistry "https://example.com/tree" Specification.v1 binaryTreeSchema)
-              (singletonCtx "https://example.com/tree" Specification.v1) binaryTreeSchema v :=
-  recursive_draft202012_iff_v1 "https://example.com/tree" binaryTreeSchema v
-    (by decide) (by decide) (by decide)
-
-/-- **Positive Annotation-Aware Congruence inside `unevaluatedProperties: false` AND an embedded `$id`
-frame** (enabled by weakening `C.noId` to `C.noDialectSwitch`!): replacing
-`{"not": {"not": {"type": "integer"}}}` with `{"type": "integer"}` is a **literal `=`** in `AnnotSchemaQuot`! -/
-theorem annotQuot_not_not_int_in_unevalProps :
-    let ctx : SchemaCtx :=
-      .frame (ObjFrame.allOf
-        { id := some "https://example.com/sub", unevaluatedProperties := some (.bool false) }
-        []
-        [.obj { properties := some [("a", .bool true)] }]) .hole
-    AnnotSchemaQuot.mk (spec := Specification.draft202012) (ctx.plug (mkNot (mkNot (mkType .integer)))) =
-    AnnotSchemaQuot.mk (ctx.plug (mkType .integer)) :=
-  AnnotSchemaQuot.congr_ctx _ rfl (AnnotSchemaQuot.mk_not_not_eq_of_emitsNoEvalAnnots rfl (by decide))
-
-/-- Strict separation between `SchemaQuot` and `AnnotSchemaQuot`: `{"properties": {"a": true}}` and
-its double negation are equal in `SchemaQuot`, yet **strictly distinct** in `AnnotSchemaQuot`. -/
-theorem annotQuot_strict_refinement :
-    let propA : Schema := .obj { properties := some [("a", .bool true)] }
-    AnnotSchemaQuot.mk (spec := Specification.draft202012) propA ≠
-    AnnotSchemaQuot.mk (mkNot (mkNot propA)) :=
-  AnnotSchemaQuot.properties_ne_not_not
-
-/-- **Generalized `enum_eqv_subset_subsumes`**: `{"enum": [1.0]}` is subsumed by `{"enum": [1, "a"]}`! -/
-theorem enum_eqv_subset_example :
-    SchemaSubsumes Specification.draft202012
-      (mkEnum [.num (Decimal.mk 10 1)])
-      (mkEnum [.num (Decimal.ofInt 1), .str "a"]) :=
-  enum_eqv_subset_subsumes Specification.draft202012 fun e he => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-    exact ⟨.num (Decimal.ofInt 1), List.mem_cons_self, by rw [Value.eqv.eq_def]; decide⟩
 
 /-- **Multi-level nested `Draft202012.Schema` helper definitions** (with `minLength := some 1` and
 multiple properties) discharged automatically by hardened `jsonschema_wf`! -/
@@ -1271,20 +1043,6 @@ def multiGoalGuarded :
   constructor
   · jsonschema_wf
   · jsonschema_wf
-
-/-- **Root-`$id` schema inside `TotalSchema` & `TotalSchemaQuot`** in 2 lines via
-`sameSemCtx_enterSubschema_of_matching_id`! -/
-def rootIdSchema : Schema :=
-  .obj { id := some "https://example.com/root", «type» := some [.integer] }
-
-def rootIdCtx : EvalCtx :=
-  singletonCtx "https://example.com/root" Specification.draft202012
-
-def totalRootIdSchema : TotalSchema Registry.empty rootIdCtx :=
-  TotalSchema.ofGuardedSameCtx rootIdSchema
-    (sameSemCtx_enterSubschema_of_matching_id Registry.empty rootIdCtx [] rfl (by decide) rfl
-      (by simp [rootIdCtx, singletonCtx, DynamicScope.singleton, DynamicScope.push]))
-    (by jsonschema_wf)
 
 /-- **One-line Multi-Resource Guarded Recursion** via `Guarded.of_multiRegistry`:
 resource A references resource B, and resource B references resource A! -/
@@ -1710,158 +1468,7 @@ error: 'schema%' expects target type Draft202012.Schema, V1.Schema, or Jsonschem
 #guard_msgs in
 example : Nat := schema% integer
 
-/-! ### 9. Verified Satisfiability, Witness Generation, Subsumption & Equivalence Decider Tests -/
-
-section DeciderTests
-
-open Jsonschema.Decide
-
--- Helper: check `decideSat s` produces a witness that the verified fast evaluator accepts
-private def satWitnessValid (s : Schema) : Bool :=
-  match decideSat s with
-  | .sat w => evalFastNoAnnot Specification.draft202012.vocabularies s w
-  | .unsat => false
-
-private def isUnsat (s : Schema) : Bool :=
-  match decideSat s with
-  | .unsat => true
-  | .sat _ => false
-
--- Helper: check `findSubsumptionCounterexample s1 s2` produces a genuine counterexample (`s1` accepts, `s2` rejects)
-private def counterexampleValid (s1 s2 : Schema) : Bool :=
-  match findSubsumptionCounterexample s1 s2 with
-  | some w =>
-    evalFastNoAnnot Specification.draft202012.vocabularies s1 w &&
-    !evalFastNoAnnot Specification.draft202012.vocabularies s2 w
-  | none => false
-
--- 1. Exact Decimal arithmetic (`multipleOf`, bounds, `integer`, fractional multiples)
-private def numSatSchema : Schema :=
-  .obj {
-    «type» := some [.number]
-    exclusiveMinimum := some (Decimal.ofInt 1)
-    exclusiveMaximum := some (Decimal.ofInt 2)
-    multipleOf := some ⟨5, 1⟩ -- 0.5
-  }
-
-private def numUnsatSchema : Schema :=
-  .obj {
-    «type» := some [.integer]
-    exclusiveMinimum := some (Decimal.ofInt 1)
-    exclusiveMaximum := some (Decimal.ofInt 2)
-  }
-
-#guard isDecidableFragment numSatSchema
-#guard satWitnessValid numSatSchema
-#guard isDecidableFragment numUnsatSchema
-#guard isUnsat numUnsatSchema
-
--- Multiple-of-6 integers are subsumed by multiple-of-3 numbers, but NOT vice versa
-private def mult6Int : Schema :=
-  .obj { «type» := some [.integer], multipleOf := some (Decimal.ofInt 6) }
-private def mult3Num : Schema :=
-  .obj { «type» := some [.number], multipleOf := some (Decimal.ofInt 3) }
-
-#guard decideSubsumes mult6Int mult3Num == true
-#guard decideSubsumes mult3Num mult6Int == false
-#guard counterexampleValid mult3Num mult6Int
-
--- 2. Strings with length bounds & negated `const`
-private def strSatSchema : Schema :=
-  .obj {
-    «type» := some [.string]
-    minLength := some 2
-    maxLength := some 2
-    «not» := some (.obj { «const» := some (.str "aa") })
-  }
-
-private def strUnsatSchema : Schema :=
-  .obj {
-    «type» := some [.string]
-    minLength := some 5
-    maxLength := some 3
-  }
-
-#guard satWitnessValid strSatSchema
-#guard isUnsat strUnsatSchema
-
--- 3. Arrays (`prefixItems`, `items`, `minItems`, `maxItems`)
-private def arrSatSchema : Schema :=
-  .obj {
-    «type» := some [.array]
-    prefixItems := some [.obj { «type» := some [.integer], minimum := some (Decimal.ofInt 10) }]
-    items := some (.obj { «type» := some [.boolean] })
-    minItems := some 3
-    maxItems := some 4
-  }
-
-private def arrUnsatSchema : Schema :=
-  .obj {
-    «type» := some [.array]
-    prefixItems := some [.obj { «type» := some [.string] }]
-    items := some (.bool false)
-    minItems := some 2
-  }
-
-#guard satWitnessValid arrSatSchema
-#guard isUnsat arrUnsatSchema
-
--- 4. Objects (`properties`, `required`, `dependentRequired`, `dependentSchemas`, `additionalProperties`)
-private def objSatSchema : Schema :=
-  .obj {
-    «type» := some [.object]
-    properties := some [
-      ("a", .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 1) }),
-      ("b", .obj { «type» := some [.string], minLength := some 1 })
-    ]
-    required := some ["a"]
-    dependentRequired := some [("a", ["b"])]
-    additionalProperties := some (.bool false)
-  }
-
-private def objUnsatSchema : Schema :=
-  .obj {
-    «type» := some [.object]
-    properties := some [("a", .obj { «type» := some [.integer] })]
-    required := some ["a"]
-    dependentSchemas := some [("a", .obj { properties := some [("a", .obj { «type» := some [.string] })] })]
-  }
-
-#guard satWitnessValid objSatSchema
-#guard isUnsat objUnsatSchema
-
--- 5. Boolean combinators (`oneOf`, `not`, `if`/`then`/`else`, De Morgan semantic equivalence)
-private def oneOfSchema : Schema :=
-  .obj {
-    oneOf := some [
-      .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 10) },
-      .obj { «type» := some [.integer], maximum := some (Decimal.ofInt 20) }
-    ]
-  }
-
-private def ifThenElseSchema : Schema :=
-  .obj {
-    «if» := some (.obj { «type» := some [.integer] })
-    «then» := some (.obj { minimum := some (Decimal.ofInt 0) })
-    «else» := some (.obj { «type» := some [.string] })
-  }
-
-private def equivRhsSchema : Schema :=
-  .obj {
-    anyOf := some [
-      .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 0) },
-      .obj { «type» := some [.string] }
-    ]
-  }
-
-#guard satWitnessValid oneOfSchema
-#guard decideEquiv ifThenElseSchema equivRhsSchema == true
-#guard decideSubsumes (.obj { «type» := some [.integer], minimum := some (Decimal.ofInt 5) }) ifThenElseSchema == true
-#guard counterexampleValid ifThenElseSchema (.obj { «type» := some [.integer] })
-
-end DeciderTests
-
-/-! ### 10. Headline `#guard_msgs` Axiom Pins & Whole-Library Environment Audit -/
+/-! ### 9. Headline `#guard_msgs` Axiom Pins & Whole-Library Core Environment Audit -/
 
 /--
 info: 'Jsonschema.Spec.evaluatesTo_det' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -1916,22 +1523,10 @@ info: 'Jsonschema.Optimize.evalProgram_iff_validates' depends on axioms: [propex
 #print axioms Jsonschema.Optimize.evalProgram_iff_validates
 
 /--
-info: 'Jsonschema.Theorems.TotalSchemaQuot.compl_inf' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'Jsonschema.Regex.runNfa_iff_regexMatches' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
-#print axioms Jsonschema.Theorems.TotalSchemaQuot.compl_inf
-
-/--
-info: 'Jsonschema.Theorems.AnnotSchemaQuot.congr_ctx' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Theorems.AnnotSchemaQuot.congr_ctx
-
-/--
-info: 'Jsonschema.Spec.draft202012_iff_v1_recursive' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_iff_v1_recursive
+#print axioms Jsonschema.Regex.runNfa_iff_regexMatches
 
 /--
 info: 'Jsonschema.Regex.test_nfa_iff_regexMatches' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -1939,140 +1534,8 @@ info: 'Jsonschema.Regex.test_nfa_iff_regexMatches' depends on axioms: [propext, 
 #guard_msgs in
 #print axioms Jsonschema.Regex.test_nfa_iff_regexMatches
 
-/--
-info: 'Jsonschema.Spec.localExactObsEquiv_iff_unrestrictedCtxEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.localExactObsEquiv_iff_unrestrictedCtxEquiv
-
-/--
-info: 'Jsonschema.Spec.localObsEquiv_iff_stdCtxEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.localObsEquiv_iff_stdCtxEquiv
-
-/--
-info: 'Jsonschema.Spec.schemaAnnotEquiv_strictly_finer_unrestricted' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.schemaAnnotEquiv_strictly_finer_unrestricted
-
-/--
-info: 'Jsonschema.Spec.unrestrictedCtxEquiv_strictly_finer_std' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.unrestrictedCtxEquiv_strictly_finer_std
-
-/--
-info: 'Jsonschema.Spec.stdCtxEquiv_strictly_finer_validEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.stdCtxEquiv_strictly_finer_validEquiv
-
-/--
-info: 'Jsonschema.Decide.decideSat_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Decide.decideSat_iff
-
-/--
-info: 'Jsonschema.Decide.decideSubsumes_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Decide.decideSubsumes_iff
-
-/--
-info: 'Jsonschema.Decide.decideEquiv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Decide.decideEquiv_iff
-
-/--
-info: 'Jsonschema.Decide.findSubsumptionCounterexample_some' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Decide.findSubsumptionCounterexample_some
-
-/--
-info: 'Jsonschema.Spec.draft202012_metaschema_terminates' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_metaschema_terminates
-
-/--
-info: 'Jsonschema.Spec.v1_metaschema_terminates' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.v1_metaschema_terminates
-
-/--
-info: 'Jsonschema.Spec.regex_test_v1Anchor' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.regex_test_v1Anchor
-
-/--
-info: 'Jsonschema.Spec.regex_test_v1PropNames' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.regex_test_v1PropNames
-
-/--
-info: 'Jsonschema.Spec.draft202012_typed_ast_adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_typed_ast_adequate
-
-/--
-info: 'Jsonschema.Spec.draft202012_metaschema_self_validates' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_metaschema_self_validates
-
-/--
-info: 'Jsonschema.Spec.draft202012_all_vocab_metaschemas_validate' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_all_vocab_metaschemas_validate
-
-/--
-info: 'Jsonschema.Spec.v1_typed_ast_adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.v1_typed_ast_adequate
-
-/--
-info: 'Jsonschema.Spec.v1_metaschema_self_validates' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.v1_metaschema_self_validates
-
-/--
-info: 'Jsonschema.Spec.draft202012_vs_v1_ref_dynamicAnchor_separation' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_vs_v1_ref_dynamicAnchor_separation
-
-/--
-info: 'Jsonschema.Spec.draft202012_vs_v1_dynamicRef_bookend_separation' depends on axioms: [propext,
- Classical.choice,
- Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_vs_v1_dynamicRef_bookend_separation
-
-/--
-info: 'Jsonschema.Spec.draft202012_vs_v1_vocabulary_separation' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in
-#print axioms Jsonschema.Spec.draft202012_vs_v1_vocabulary_separation
-
 -- Exhaustive compile-time environment audit: inspects EVERY declaration across ALL `Jsonschema.*`
--- modules AND `ProofTests` itself using `Lean.collectAxioms`, verifying:
+-- modules AND `ProofTests` itself using `Lean.CollectAxioms.collect`, verifying:
 --   1. Only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) are ever used.
 --   2. Zero custom axioms are declared.
 --   3. Zero `unsafe`, `@[extern]`, or `@[implemented_by]` declarations exist (outside Lean's
@@ -2090,23 +1553,19 @@ run_cmd do
     | _ => false
   let mut auditedMods : Nat := 0
   let mut auditedDecls : Nat := 0
+  let mut allDecls : Array Name := #[]
   let mut failures : Array String := #[]
-  let checkDecl (declName : Name) (cinfo : ConstantInfo) : CommandElabM (Array String) := do
-    let mut errs : Array String := #[]
-    if cinfo matches .axiomInfo _ then
-      errs := errs.push s!"custom declaration of axiom kind: {declName}"
-    if cinfo.isUnsafe && !isAutoCtorIdx declName then
-      errs := errs.push s!"unexpected non-safe declaration: {declName}"
-    if Lean.isExtern env declName then
-      errs := errs.push s!"unexpected external FFI declaration: {declName}"
-    if let some impl := Lean.Compiler.getImplementedBy? env declName then
+  let checkDeclMeta (declName : Name) (cinfo : ConstantInfo) : Array String :=
+    let errs : Array String := #[]
+    let errs := if cinfo matches .axiomInfo _ then errs.push s!"custom declaration of axiom kind: {declName}" else errs
+    let errs := if cinfo.isUnsafe && !isAutoCtorIdx declName then errs.push s!"unexpected non-safe declaration: {declName}" else errs
+    let errs := if Lean.isExtern env declName then errs.push s!"unexpected external FFI declaration: {declName}" else errs
+    match Lean.Compiler.getImplementedBy? env declName with
+    | some impl =>
       if !(isAutoCtorIdx declName && isAutoCtorIdx impl) then
-        errs := errs.push s!"unexpected implementation override: {declName} -> {impl}"
-    let axs ← Lean.collectAxioms declName
-    let extra := axs.filter (!allowed.contains ·)
-    if !extra.isEmpty then
-      errs := errs.push s!"{declName} uses non-standard axioms: {extra.toList}"
-    return errs
+        errs.push s!"unexpected implementation override: {declName} -> {impl}"
+      else errs
+    | none => errs
   for i in [:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[i]!
     if modName == `Jsonschema || (`Jsonschema).isPrefixOf modName then
@@ -2114,13 +1573,43 @@ run_cmd do
       for declName in env.header.moduleData[i]!.constNames do
         if let some cinfo := env.find? declName then
           auditedDecls := auditedDecls + 1
-          let errs ← checkDecl declName cinfo
-          failures := failures ++ errs
+          allDecls := allDecls.push declName
+          failures := failures ++ checkDeclMeta declName cinfo
   for (declName, cinfo) in env.constants.map₂ do
     auditedDecls := auditedDecls + 1
-    let errs ← checkDecl declName cinfo
-    failures := failures ++ errs
-  if auditedMods < 40 || auditedDecls < 10000 then
+    allDecls := allDecls.push declName
+    failures := failures ++ checkDeclMeta declName cinfo
+  -- Shared-visited transitive axiom traversal over 100% of audited declarations (O(V+E))
+  let envAll := env.setExporting false
+  let mut visited : NameSet := {}
+  let mut usedAxioms : NameSet := {}
+  let mut work : Array Name := allDecls
+  while !work.isEmpty do
+    let n := work.back!
+    work := work.pop
+    if !visited.contains n then
+      visited := visited.insert n
+      let pushConsts (e : Expr) (w : Array Name) : Array Name :=
+        e.getUsedConstants.foldl (fun acc c => if visited.contains c then acc else acc.push c) w
+      match envAll.find? n with
+      | some (.axiomInfo _) =>
+        usedAxioms := usedAxioms.insert n
+      | some (.defnInfo v) =>
+        work := pushConsts v.type (pushConsts v.value work)
+      | some (.thmInfo v) =>
+        work := pushConsts v.type (pushConsts v.value work)
+      | some (.opaqueInfo v) =>
+        work := pushConsts v.type (pushConsts v.value work)
+      | some (.quotInfo _) | some (.ctorInfo _) | some (.recInfo _) | some (.inductInfo _) | none =>
+        pure ()
+  let extraAll := usedAxioms.toArray.filter (!allowed.contains ·)
+  if !extraAll.isEmpty then
+    for declName in allDecls do
+      let axs ← Lean.collectAxioms declName
+      let extra := axs.filter (!allowed.contains ·)
+      if !extra.isEmpty then
+        failures := failures.push s!"{declName} uses non-standard axioms: {extra.toList}"
+  if auditedMods < 34 || auditedDecls < 6000 then
     throwError m!"whole-library audit covered unexpectedly few targets: {auditedMods} modules, {auditedDecls} declarations"
   if !failures.isEmpty then
     throwError m!"whole-library audit failed with {failures.size} issue(s):\n{"\n".intercalate (failures[:25].toArray.toList)}"

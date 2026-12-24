@@ -133,8 +133,11 @@ jobs:
       - name: Replay compiled proofs with leanchecker
         run: |
           set -euo pipefail
-          lake env leanchecker --fresh Jsonschema
-          lake env leanchecker ProofTests
+          lake env leanexport Jsonschema > /tmp/jsonschema.ndjson
+          lake env leanchecker --from-export /tmp/jsonschema.ndjson
+          lake env leanexport ProofTests > /tmp/prooftests.ndjson
+          lake env leanchecker --from-export /tmp/prooftests.ndjson
+          rm -f /tmp/jsonschema.ndjson /tmp/prooftests.ndjson
 
       - name: Check examples compile cleanly
         run: |
@@ -187,7 +190,11 @@ jobs:
       - name: Replay interop proofs with leanchecker
         run: |
           set -euo pipefail
-          lake env leanchecker JsonschemaInterop InteropTests
+          lake env leanexport JsonschemaInterop > /tmp/jsonschema_interop.ndjson
+          lake env leanchecker --from-export /tmp/jsonschema_interop.ndjson
+          lake env leanexport InteropTests > /tmp/interop_tests.ndjson
+          lake env leanchecker --from-export /tmp/interop_tests.ndjson
+          rm -f /tmp/jsonschema_interop.ndjson /tmp/interop_tests.ndjson
 
       - name: Run Batteries + Mathlib linters on JsonschemaInterop
         run: |

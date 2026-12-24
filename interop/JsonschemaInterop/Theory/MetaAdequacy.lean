@@ -1,6 +1,6 @@
 module
 
-public import Jsonschema.Spec.MetaTheorems
+public import JsonschemaInterop.Theory.MetaTheorems
 
 @[expose] public section
 
@@ -2172,6 +2172,7 @@ def V1MetaCompliant : V1.Schema → Prop
 termination_by s => sizeOf s
 decreasing_by all_goals exact this
 
+/-- True iff a `V1DynamicRef` is a plain-name anchor (without `#` fragment prefix). -/
 def isPlainV1DynRef : V1DynamicRef → Bool
   | .anchor _ => true
   | .fragmentAnchor _ => false
@@ -3410,13 +3411,9 @@ theorem draft202012_vs_v1_ref_dynamicAnchor_separation :
           some ⟨JsonPointer.empty, .obj [("type", .str "string")], strSch⟩ := by
         simp [mkRes, Std.HashMap.get?_eq_getElem?]
       have hcur : (singletonCtx baseUri Specification.draft202012).dynamicScope.currentBaseUri = baseUri := rfl
-      simp only [hnh, Bool.false_eq_true, ↓reduceIte, hnd, hcur, hsp, hget]
-      split
-      · cases ‹_›
-      · rename_i h'; simp at h'
-      · rename_i _ h'; injection h' with hf; subst hf
-        simp only [hpd, hns, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hanc, hdanc]
-        rfl
+      simp only [hnh, Bool.false_eq_true, ↓reduceIte, hnd, hcur, hsp, hget,
+        hpd, hns, Bool.or_self, hanc, hdanc]
+      rfl
     refine validates_ref_obj rfl rfl hres rfl
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl ?_
     exact validates_simple_type_obj (t := .string) trivial
@@ -3435,13 +3432,9 @@ theorem draft202012_vs_v1_ref_dynamicAnchor_separation :
       have hanc : (mkRes Specification.v1).anchors.get? "foo" = none := by
         simp [mkRes, Std.HashMap.get?_eq_getElem?]
       have hcur : (singletonCtx baseUri Specification.v1).dynamicScope.currentBaseUri = baseUri := rfl
-      simp only [hnh, Bool.false_eq_true, ↓reduceIte, hnd, hcur, hsp, hget]
-      split
-      · cases ‹_›
-      · rename_i h'; simp at h'
-      · rename_i _ h'; injection h' with hf; subst hf
-        simp only [hpd, hns, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hanc]
-        rfl
+      simp only [hnh, Bool.false_eq_true, ↓reduceIte, hnd, hcur, hsp, hget,
+        hpd, hns, Bool.or_self, hanc]
+      rfl
     rintro ⟨out, ⟨fuel, hfuel⟩, _⟩
     cases fuel with
     | zero => cases hfuel
@@ -3546,13 +3539,9 @@ theorem draft202012_vs_v1_dynamicRef_bookend_separation :
     have hanc : (mkInner Specification.draft202012).anchors.get? "node" =
         some ⟨JsonPointer.empty, .obj [("type", .str "integer")], intSch⟩ := by
       simp [mkInner, Std.HashMap.get?_eq_getElem?]
-    simp only [hnh, Bool.false_eq_true, ↓reduceIte, hnd, hcur, hsp, hgetInner]
-    split
-    · cases ‹_›
-    · rename_i h'; simp at h'
-    · rename_i _ h'; injection h' with hf; subst hf
-      simp only [hpd, hns, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hanc]
-      rfl
+    simp only [hnh, Bool.false_eq_true, ↓reduceIte, hnd, hcur, hsp, hgetInner,
+      hpd, hns, Bool.or_self, hanc]
+    rfl
   have hdynV1 : (mkReg Specification.v1).resolveDynamicRef scV1 .v1 "#node" =
       some {
         schema := strSch

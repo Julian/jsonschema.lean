@@ -1,6 +1,6 @@
 module
 
-public import Jsonschema.Spec.AnnotEquiv
+public import JsonschemaInterop.Theory.AnnotEquiv
 
 @[expose] public section
 
@@ -1714,6 +1714,7 @@ def schemaNoSpoofedUnknown : Schema → Bool
   | .bool _ => true
   | .obj o => objNoSpoofedUnknown o
 
+/-- Structural check that a `SchemaObj` spoofs no evaluation-annotation keywords in `unknown`. -/
 def objNoSpoofedUnknown : SchemaObj → Bool
   | { allOf, anyOf, oneOf, «not», «if», «then», «else», dependentSchemas,
       prefixItems, items, contains, properties, patternProperties,
@@ -1727,22 +1728,27 @@ def objNoSpoofedUnknown : SchemaObj → Bool
     optNSU additionalProperties && optNSU propertyNames &&
     optNSU unevaluatedItems && optNSU unevaluatedProperties
 
+/-- Lift `schemaNoSpoofedUnknown` to `Option Schema`. -/
 def optNSU : Option Schema → Bool
   | none => true
   | some s => schemaNoSpoofedUnknown s
 
+/-- Lift `schemaNoSpoofedUnknown` to `List Schema`. -/
 def listNSU : List Schema → Bool
   | [] => true
   | s :: rest => schemaNoSpoofedUnknown s && listNSU rest
 
+/-- Lift `schemaNoSpoofedUnknown` to `Option (List Schema)`. -/
 def optListNSU : Option (List Schema) → Bool
   | none => true
   | some ss => listNSU ss
 
+/-- Lift `schemaNoSpoofedUnknown` to `List (String × Schema)`. -/
 def assocNSU : List (String × Schema) → Bool
   | [] => true
   | (_, s) :: rest => schemaNoSpoofedUnknown s && assocNSU rest
 
+/-- Lift `schemaNoSpoofedUnknown` to `Option (List (String × Schema))`. -/
 def optAssocNSU : Option (List (String × Schema)) → Bool
   | none => true
   | some ps => assocNSU ps

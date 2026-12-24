@@ -1,8 +1,8 @@
 module
 
 public import Jsonschema.Spec.Properties
-public import Jsonschema.Spec.DialectAgree
-public import Jsonschema.Spec.AnnotEquiv
+public import JsonschemaInterop.Theory.DialectAgree
+public import JsonschemaInterop.Theory.AnnotEquiv
 public import Jsonschema.Optimize.Compile
 public import Jsonschema.Draft202012
 public import Jsonschema.V1
@@ -123,27 +123,48 @@ end SchemaSubsumes
 
 /-! ### 2. Convenience Schema Constructors & Fast-Eval Bridge -/
 
+/-- Construct `{"not": s}`. -/
 def mkNot (s : Schema) : Schema := .obj { «not» := some s }
+/-- Construct `{"allOf": ss}`. -/
 def mkAllOf (ss : List Schema) : Schema := .obj { allOf := some ss }
+/-- Construct `{"anyOf": ss}`. -/
 def mkAnyOf (ss : List Schema) : Schema := .obj { anyOf := some ss }
+/-- Construct `{"oneOf": ss}`. -/
 def mkOneOf (ss : List Schema) : Schema := .obj { oneOf := some ss }
+/-- Construct `{"if": i, "then": t, "else": e}`. -/
 def mkIfThenElse (i : Schema) (t e : Option Schema) : Schema :=
   .obj { «if» := some i, «then» := t, «else» := e }
+/-- Construct `{"type": [t]}`. -/
 def mkType (t : SimpleType) : Schema := .obj { «type» := some [t] }
+/-- Construct `{"type": ts}`. -/
 def mkTypes (ts : List SimpleType) : Schema := .obj { «type» := some ts }
+/-- Construct `{"minimum": d}`. -/
 def mkMin (d : Decimal) : Schema := .obj { minimum := some d }
+/-- Construct `{"exclusiveMinimum": d}`. -/
 def mkExclMin (d : Decimal) : Schema := .obj { exclusiveMinimum := some d }
+/-- Construct `{"maximum": d}`. -/
 def mkMax (d : Decimal) : Schema := .obj { maximum := some d }
+/-- Construct `{"exclusiveMaximum": d}`. -/
 def mkExclMax (d : Decimal) : Schema := .obj { exclusiveMaximum := some d }
+/-- Construct `{"const": c}`. -/
 def mkConst (c : Value) : Schema := .obj { «const» := some c }
+/-- Construct `{"enum": es}`. -/
 def mkEnum (es : List Value) : Schema := .obj { «enum» := some es }
+/-- Construct `{"minLength": n}`. -/
 def mkMinLength (n : Nat) : Schema := .obj { minLength := some n }
+/-- Construct `{"maxLength": n}`. -/
 def mkMaxLength (n : Nat) : Schema := .obj { maxLength := some n }
+/-- Construct `{"minItems": n}`. -/
 def mkMinItems (n : Nat) : Schema := .obj { minItems := some n }
+/-- Construct `{"maxItems": n}`. -/
 def mkMaxItems (n : Nat) : Schema := .obj { maxItems := some n }
+/-- Construct `{"minProperties": n}`. -/
 def mkMinProperties (n : Nat) : Schema := .obj { minProperties := some n }
+/-- Construct `{"maxProperties": n}`. -/
 def mkMaxProperties (n : Nat) : Schema := .obj { maxProperties := some n }
+/-- Construct `{"required": ks}`. -/
 def mkRequired (ks : List String) : Schema := .obj { required := some ks }
+/-- Construct `{"multipleOf": d}`. -/
 def mkMultipleOf (d : Decimal) : Schema := .obj { multipleOf := some d }
 
 private theorem evalFastNoAnnot_bool' (vocabs : Vocabularies) (b : Bool) (v : Value) :

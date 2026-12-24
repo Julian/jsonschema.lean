@@ -4,6 +4,14 @@ meta import Lean
 public import JsonschemaInterop
 public import Mathlib.Tactic.NormNum
 import all JsonschemaInterop
+import all JsonschemaInterop.Theory.DialectAgree
+import all JsonschemaInterop.Theory.AnnotEquiv
+import all JsonschemaInterop.Theory.FullAbstraction
+import all JsonschemaInterop.Theory.MetaTheorems
+import all JsonschemaInterop.Theory.MetaAdequacy
+import all JsonschemaInterop.Theory.Theorems
+import all JsonschemaInterop.Theory.Quotient
+import all JsonschemaInterop.Theory.Sat
 import all JsonschemaInterop.Mathlib
 import all JsonschemaInterop.Cslib
 import all JsonschemaInterop.Plausible
@@ -144,6 +152,115 @@ theorem mathlib_draft202012_no_completeLattice
     cl.toPartialOrder ≠ (inferInstance : PartialOrder _) :=
   not_completeLattice_extending_order Specification.draft202012 rfl cl
 
+/-! ### 1b. Computable Mathlib `BooleanAlgebra` (`DecidableLE` & `DecidableEq`) on `DecidableSchemaQuot` & SAT Decider Tests -/
+
+section DecidableSublatticeTests
+
+open Jsonschema.Decide
+
+private def qDecMult6Int : DecidableSchemaQuot Specification.draft202012 :=
+  DecidableSchemaQuot.ofSchema (.obj { «type» := some [.integer], multipleOf := some (Decimal.ofInt 6) })
+
+private def qDecMult3Num : DecidableSchemaQuot Specification.draft202012 :=
+  DecidableSchemaQuot.ofSchema (.obj { «type» := some [.number], multipleOf := some (Decimal.ofInt 3) })
+
+private def qDecInt : DecidableSchemaQuot Specification.draft202012 :=
+  DecidableSchemaQuot.ofSchema (mkType .integer)
+
+private def qDecStr : DecidableSchemaQuot Specification.draft202012 :=
+  DecidableSchemaQuot.ofSchema (mkType .string)
+
+private def qDecIfThenElse : DecidableSchemaQuot Specification.draft202012 :=
+  DecidableSchemaQuot.ofSchema (.obj {
+    «if» := some (.obj { «type» := some [.integer] })
+    «then» := some (.obj { minimum := some (Decimal.ofInt 0) })
+    «else» := some (.obj { «type» := some [.string] })
+  })
+
+private def qDecEquivRhs : DecidableSchemaQuot Specification.draft202012 :=
+  DecidableSchemaQuot.ofSchema (.obj {
+    anyOf := some [
+      .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 0) },
+      .obj { «type» := some [.string] }
+    ]
+  })
+
+-- Live computable `DecidableLE` & `DecidableEq` directly on the Mathlib `BooleanAlgebra` quotient!
+#guard decide (qDecMult6Int ≤ qDecMult3Num) == true
+#guard decide (qDecMult3Num ≤ qDecMult6Int) == false
+#guard decide (qDecIfThenElse = qDecEquivRhs) == true
+#guard decide ((qDecInt ⊓ qDecStr)ᶜ = qDecIntᶜ ⊔ qDecStrᶜ) == true
+#guard decide (qDecMult6Int ⇨ qDecMult3Num = ⊤) == true
+
+-- Executable SAT, witness generation, and counterexample checks across the 28-keyword fragment
+private def satWitnessValid (s : Schema) : Bool :=
+  match decideSat s with
+  | .sat w => (lowerSchema s).eval w
+  | .unsat => false
+
+private def isUnsat (s : Schema) : Bool :=
+  match decideSat s with
+  | .unsat => true
+  | .sat _ => false
+
+private def counterexampleValid (s1 s2 : Schema) : Bool :=
+  match findSubsumptionCounterexample s1 s2 with
+  | some w => (lowerSchema s1).eval w && !(lowerSchema s2).eval w
+  | none => false
+
+#guard satWitnessValid (.obj {
+  «type» := some [.number], exclusiveMinimum := some (Decimal.ofInt 1),
+  exclusiveMaximum := some (Decimal.ofInt 2), multipleOf := some ⟨5, 1⟩ })
+#guard isUnsat (.obj {
+  «type» := some [.integer], exclusiveMinimum := some (Decimal.ofInt 1),
+  exclusiveMaximum := some (Decimal.ofInt 2) })
+#guard satWitnessValid (.obj {
+  «type» := some [.string], minLength := some 2, maxLength := some 2,
+  «not» := some (.obj { «const» := some (.str "aa") }) })
+#guard isUnsat (.obj { «type» := some [.string], minLength := some 5, maxLength := some 3 })
+#guard satWitnessValid (.obj {
+  «type» := some [.array],
+  prefixItems := some [.obj { «type» := some [.integer], minimum := some (Decimal.ofInt 10) }],
+  items := some (.obj { «type» := some [.boolean] }), minItems := some 3, maxItems := some 4 })
+#guard isUnsat (.obj {
+  «type» := some [.array],
+  prefixItems := some [.obj { «type» := some [.string] }],
+  items := some (.bool false), minItems := some 2 })
+#guard satWitnessValid (.obj {
+  «type» := some [.object],
+  properties := some [
+    ("a", .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 1) }),
+    ("b", .obj { «type» := some [.string], minLength := some 1 })],
+  required := some ["a"], dependentRequired := some [("a", ["b"])],
+  additionalProperties := some (.bool false) })
+#guard isUnsat (.obj {
+  «type» := some [.object],
+  properties := some [("a", .obj { «type» := some [.integer] })], required := some ["a"],
+  dependentSchemas := some [("a", .obj { properties := some [("a", .obj { «type» := some [.string] })] })] })
+#guard satWitnessValid (.obj {
+  oneOf := some [
+    .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 10) },
+    .obj { «type» := some [.integer], maximum := some (Decimal.ofInt 20) }] })
+#guard counterexampleValid
+  (.obj { «type» := some [.number], multipleOf := some (Decimal.ofInt 3) })
+  (.obj { «type» := some [.integer], multipleOf := some (Decimal.ofInt 6) })
+
+end DecidableSublatticeTests
+
+/-! ### 1c. Official Meta-Schema Adequacy, Self-Validation & Dialect Separation (`Set Value`) -/
+
+theorem mathlib_d2020_meta_self :
+    Referencing.Metaschemas.draft202012SchemaTyped.toValue ∈
+      validatesSetIn Registry.standardMetaschemas draft202012MetaCtx
+        Referencing.Metaschemas.draft202012SchemaTyped.toCore :=
+  draft202012_metaschema_self_mem_validatesSetIn
+
+theorem mathlib_v1_meta_self :
+    Referencing.Metaschemas.v1SchemaTyped.toValue ∈
+      validatesSetIn Registry.standardMetaschemas v1MetaCtx
+        Referencing.Metaschemas.v1SchemaTyped.toCore :=
+  v1_metaschema_self_mem_validatesSetIn
+
 /-! ### 2. Cslib `HasWellFormed`, Positive & Negative `LawfulCongruence`, Operational `LTS`, & `IsRegular` Tests -/
 
 /-- Cslib `v✓` notation for well-formed JSON values. -/
@@ -175,6 +292,11 @@ theorem cslib_non_congruence_check :
     IsEmpty (LawfulCongruence (SchemaEquiv Specification.draft202012)) :=
   not_lawfulCongruence_schemaEquiv
 
+/-- **Positive** `LawfulCongruence` for `LocalExactObsEquiv` — strictly coarser than
+`SchemaAnnotEquiv`, and provably the **unique coarsest** `LawfulCongruence` refining validity! -/
+example : LawfulCongruence (LocalExactObsEquiv Specification.draft202012) :=
+  inferInstance
+
 /-- Concrete `GuardedInvariant` gives an unindexed operational `guardedInPlaceLTS` that is
 automatically `Bounded`, `Terminating`, and `Acyclic`! -/
 def trivialInvariant : GuardedInvariant Registry.empty 1 where
@@ -186,6 +308,15 @@ def trivialInvariant : GuardedInvariant Registry.empty 1 where
 example : (guardedInPlaceLTS Registry.empty 1 trivialInvariant).Bounded := inferInstance
 example : (guardedInPlaceLTS Registry.empty 1 trivialInvariant).Terminating := inferInstance
 example : (guardedInPlaceLTS Registry.empty 1 trivialInvariant).Acyclic := inferInstance
+
+/-- Both official JSON Schema meta-schemas (Draft 2020-12 & v1) are automatically Cslib
+`LTS.Bounded`, `LTS.Terminating`, and `LTS.Acyclic`! -/
+example : draft202012MetaOpLTS.Bounded := inferInstance
+example : draft202012MetaOpLTS.Terminating := inferInstance
+example : draft202012MetaOpLTS.Acyclic := inferInstance
+example : v1MetaOpLTS.Bounded := inferInstance
+example : v1MetaOpLTS.Terminating := inferInstance
+example : v1MetaOpLTS.Acyclic := inferInstance
 
 /-- **Cslib Regular Language Theorem on a Composite JSON Schema** using `type: "string"`,
 `minLength`, `maxLength`, `oneOf`, `if`/`then`/`else`, and `not`! -/
@@ -285,6 +416,20 @@ theorem cslib_digits1to3_matchStep_iff_epsilonNA (s : String)
     (r := repeatRegex (charRangeRegex '0'.toNat 10 + 0) 1 (some 3))
     (by simp [digits1to3Pattern, patternToRegularExpression?, charAtomsToRegularExpression?])
     s hsize _ (Nat.le_refl _)
+
+/-- Production Thompson NFA (`runNfa`) on `\d{1,3}` agrees with Cslib's `εNA` on EVERY string `s`
+(with zero string-length bound)! -/
+theorem cslib_digits1to3_runNfa_iff_epsilonNA
+    {nfa : Jsonschema.Regex.Nfa}
+    (hnfa : Jsonschema.Regex.compileNfa digits1to3Pattern
+      (Jsonschema.Regex.mustStartAtZero digits1to3Pattern) = some nfa)
+    (s : String) :
+    Jsonschema.Regex.runNfa nfa s = true ↔
+      s.toList ∈ (⊤ : Language Char) *
+        Acceptor.language (repeatRegex (charRangeRegex '0'.toNat 10 + 0) 1 (some 3)).toEpsilonNA *
+        (⊤ : Language Char) :=
+  runNfa_iff_mem_unanchored_epsilonNA hnfa
+    (by simp [digits1to3Pattern, patternToRegularExpression?, charAtomsToRegularExpression?]) s
 
 /-! ### 3. Plausible Bridge Typeclass Synthesis & Soundness Smoke Tests -/
 
@@ -428,10 +573,167 @@ info: 'JsonschemaInterop.PlausibleBridge.genForSimpleType_sound' depends on axio
 #guard_msgs in
 #print axioms JsonschemaInterop.PlausibleBridge.genForSimpleType_sound
 
+/--
+info: 'JsonschemaInterop.Mathlib.instDecidableLEDecidableSchemaQuot' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms JsonschemaInterop.Mathlib.instDecidableLEDecidableSchemaQuot
+
+/--
+info: 'JsonschemaInterop.Mathlib.decidableSchemaQuotExtensionHom_injective' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms JsonschemaInterop.Mathlib.decidableSchemaQuotExtensionHom_injective
+
+/--
+info: 'JsonschemaInterop.CslibBridge.compiled_nfa_acceptor_language_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms JsonschemaInterop.CslibBridge.compiled_nfa_acceptor_language_eq
+
+/--
+info: 'JsonschemaInterop.CslibBridge.localExactObsEquiv_coarsest_congruence' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms JsonschemaInterop.CslibBridge.localExactObsEquiv_coarsest_congruence
+
+/--
+info: 'JsonschemaInterop.CslibBridge.draft202012_cslib_strictness_hierarchy' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms JsonschemaInterop.CslibBridge.draft202012_cslib_strictness_hierarchy
+
+/--
+info: 'JsonschemaInterop.CslibBridge.draft202012_metaschema_opLTS_bounded_le_5' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms JsonschemaInterop.CslibBridge.draft202012_metaschema_opLTS_bounded_le_5
+
+/--
+info: 'JsonschemaInterop.CslibBridge.v1_metaschema_opLTS_bounded_le_4' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms JsonschemaInterop.CslibBridge.v1_metaschema_opLTS_bounded_le_4
+
+/--
+info: 'Jsonschema.Theorems.TotalSchemaQuot.compl_inf' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Theorems.TotalSchemaQuot.compl_inf
+
+/--
+info: 'Jsonschema.Theorems.AnnotSchemaQuot.congr_ctx' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Theorems.AnnotSchemaQuot.congr_ctx
+
+/--
+info: 'Jsonschema.Spec.draft202012_iff_v1_recursive' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_iff_v1_recursive
+
+/--
+info: 'Jsonschema.Spec.localExactObsEquiv_iff_unrestrictedCtxEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.localExactObsEquiv_iff_unrestrictedCtxEquiv
+
+/--
+info: 'Jsonschema.Spec.localObsEquiv_iff_stdCtxEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.localObsEquiv_iff_stdCtxEquiv
+
+/--
+info: 'Jsonschema.Decide.decideSat_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Decide.decideSat_iff
+
+/--
+info: 'Jsonschema.Decide.decideSubsumes_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Decide.decideSubsumes_iff
+
+/--
+info: 'Jsonschema.Decide.decideEquiv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Decide.decideEquiv_iff
+
+/--
+info: 'Jsonschema.Spec.draft202012_typed_ast_adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_typed_ast_adequate
+
+/--
+info: 'Jsonschema.Spec.draft202012_metaschema_self_validates' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_metaschema_self_validates
+
+/--
+info: 'Jsonschema.Spec.draft202012_all_vocab_metaschemas_validate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_all_vocab_metaschemas_validate
+
+/--
+info: 'Jsonschema.Spec.v1_typed_ast_adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.v1_typed_ast_adequate
+
+/--
+info: 'Jsonschema.Spec.v1_metaschema_self_validates' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.v1_metaschema_self_validates
+
+/--
+info: 'Jsonschema.Spec.draft202012_vs_v1_ref_dynamicAnchor_separation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_vs_v1_ref_dynamicAnchor_separation
+
+/--
+info: 'Jsonschema.Spec.draft202012_vs_v1_dynamicRef_bookend_separation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_vs_v1_dynamicRef_bookend_separation
+
+/--
+info: 'Jsonschema.Spec.draft202012_vs_v1_vocabulary_separation' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_vs_v1_vocabulary_separation
+
 -- Exhaustive compile-time environment audit: inspects EVERY declaration (public and private)
--- across ALL `JsonschemaInterop.*` modules AND `InteropTests` itself using `Lean.collectAxioms`,
--- verifying only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) are ever used
--- and zero custom axioms, `unsafe`, `@[extern]`, or `@[implemented_by]` escapes exist.
+-- across ALL `JsonschemaInterop.*` modules AND `InteropTests` itself using
+-- `Lean.CollectAxioms.collect`, verifying only standard Lean axioms (`propext`, `Classical.choice`,
+-- `Quot.sound`) are ever used and zero custom axioms, `unsafe`, `@[extern]`, or
+-- `@[implemented_by]` escapes exist.
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
@@ -445,23 +747,19 @@ run_cmd do
     | _ => false
   let mut auditedMods : Nat := 0
   let mut auditedDecls : Nat := 0
+  let mut allDecls : Array Name := #[]
   let mut failures : Array String := #[]
-  let checkDecl (declName : Name) (cinfo : ConstantInfo) : CommandElabM (Array String) := do
-    let mut errs : Array String := #[]
-    if cinfo matches .axiomInfo _ then
-      errs := errs.push s!"custom declaration of axiom kind: {declName}"
-    if cinfo.isUnsafe && !isAutoCtorIdx declName then
-      errs := errs.push s!"unexpected non-safe declaration: {declName}"
-    if Lean.isExtern env declName then
-      errs := errs.push s!"unexpected external FFI declaration: {declName}"
-    if let some impl := Lean.Compiler.getImplementedBy? env declName then
+  let checkDeclMeta (declName : Name) (cinfo : ConstantInfo) : Array String :=
+    let errs : Array String := #[]
+    let errs := if cinfo matches .axiomInfo _ then errs.push s!"custom declaration of axiom kind: {declName}" else errs
+    let errs := if cinfo.isUnsafe && !isAutoCtorIdx declName then errs.push s!"unexpected non-safe declaration: {declName}" else errs
+    let errs := if Lean.isExtern env declName then errs.push s!"unexpected external FFI declaration: {declName}" else errs
+    match Lean.Compiler.getImplementedBy? env declName with
+    | some impl =>
       if !(isAutoCtorIdx declName && isAutoCtorIdx impl) then
-        errs := errs.push s!"unexpected implementation override: {declName} -> {impl}"
-    let axs ← Lean.collectAxioms declName
-    let extra := axs.filter (!allowed.contains ·)
-    if !extra.isEmpty then
-      errs := errs.push s!"{declName} uses non-standard axioms: {extra.toList}"
-    return errs
+        errs.push s!"unexpected implementation override: {declName} -> {impl}"
+      else errs
+    | none => errs
   for i in [:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[i]!
     if modName == `JsonschemaInterop || (`JsonschemaInterop).isPrefixOf modName then
@@ -469,13 +767,46 @@ run_cmd do
       for declName in env.header.moduleData[i]!.constNames do
         if let some cinfo := env.find? declName then
           auditedDecls := auditedDecls + 1
-          let errs ← checkDecl declName cinfo
-          failures := failures ++ errs
+          allDecls := allDecls.push declName
+          failures := failures ++ checkDeclMeta declName cinfo
   for (declName, cinfo) in env.constants.map₂ do
     auditedDecls := auditedDecls + 1
-    let errs ← checkDecl declName cinfo
-    failures := failures ++ errs
-  if auditedMods < 7 || auditedDecls < 2000 then
+    allDecls := allDecls.push declName
+    failures := failures ++ checkDeclMeta declName cinfo
+  -- Shared-visited transitive axiom traversal over 100% of audited declarations (O(V+E))
+  let envAll := env.setExporting false
+  let mut visited : NameSet := {}
+  let mut usedAxioms : NameSet := {}
+  let mut work : Array Name := allDecls
+  while !work.isEmpty do
+    let n := work.back!
+    work := work.pop
+    if !visited.contains n then
+      visited := visited.insert n
+      let pushConsts (e : Expr) (w : Array Name) : Array Name :=
+        e.getUsedConstants.foldl (fun acc c => if visited.contains c then acc else acc.push c) w
+      match envAll.find? n with
+      | some (.axiomInfo _) =>
+        let r ← Lean.collectAxiomsCore n (localOnly := true)
+        for ax in r.axioms do
+          usedAxioms := usedAxioms.insert ax
+      | some (.defnInfo v) =>
+        work := pushConsts v.type (pushConsts v.value work)
+      | some (.thmInfo v) =>
+        work := pushConsts v.type (pushConsts v.value work)
+      | some (.opaqueInfo v) =>
+        work := pushConsts v.type (pushConsts v.value work)
+      | some (.quotInfo _) | some (.ctorInfo _) | some (.recInfo _) | some (.inductInfo _) =>
+        pure ()
+      | none => pure ()
+  let extraAll := usedAxioms.toArray.filter (!allowed.contains ·)
+  if !extraAll.isEmpty then
+    for declName in allDecls do
+      let axs := (← Lean.collectAxiomsCore declName).axioms
+      let extra := axs.filter (!allowed.contains ·)
+      if !extra.isEmpty then
+        failures := failures.push s!"{declName} uses non-standard axioms: {extra.toList}"
+  if auditedMods < 15 || auditedDecls < 6000 then
     throwError m!"whole-library interop audit covered unexpectedly few targets: {auditedMods} modules, {auditedDecls} declarations"
   if !failures.isEmpty then
     throwError m!"whole-library interop audit failed with {failures.size} issue(s):\n{"\n".intercalate (failures[:25].toArray.toList)}"

@@ -1,6 +1,6 @@
 module
 
-public import Jsonschema.Theorems
+public import JsonschemaInterop.Theory.Theorems
 
 @[expose] public section
 
@@ -415,6 +415,7 @@ theorem extension_injective (spec : Specification) :
 def toQuotIn {spec : Specification} : SchemaQuot spec → SchemaQuotIn Registry.empty (closedCtx spec) :=
   Quotient.lift (fun s => SchemaQuotIn.mk s) (fun _ _ h => SchemaQuotIn.mk_eq_mk h)
 
+/-- Inverse isomorphism from `SchemaQuotIn Registry.empty (closedCtx spec)` to `SchemaQuot spec`. -/
 def ofQuotIn {spec : Specification} : SchemaQuotIn Registry.empty (closedCtx spec) → SchemaQuot spec :=
   Quotient.lift (fun s => mk s) (fun _ _ h => mk_eq_mk h)
 
@@ -460,7 +461,9 @@ theorem le_antisymm {spec : Specification} {q1 q2 : SchemaQuot spec}
     (h12 : q1 ≤ q2) (h21 : q2 ≤ q1) : q1 = q2 :=
   ext fun v => ⟨(le_iff_validates q1 q2).mp h12 v, (le_iff_validates q2 q1).mp h21 v⟩
 
+/-- Top element (`true`) of `SchemaQuot spec`. -/
 def top {spec : Specification} : SchemaQuot spec := mk (.bool true)
+/-- Bottom element (`false`) of `SchemaQuot spec`. -/
 def bot {spec : Specification} : SchemaQuot spec := mk (.bool false)
 
 @[simp]
@@ -596,8 +599,11 @@ evaluation terminates on every JSON value in `(reg, ctx)`.
 Includes ALL pure schemas, ALL self-contained schemas with `unevaluated*`, ALL guarded
 recursive `$ref` / `$dynamicRef` schemas, AND root-`$id` schemas at their matching `rootCtx`! -/
 structure TotalSchema (reg : Registry) (ctx : EvalCtx) where
+  /-- Underlying core `Schema`. -/
   schema : Schema
+  /-- Proof that entering `schema` preserves the semantic evaluation context. -/
   sameSemCtx : SameSemCtx (ctx.enterSubschema reg [] schema) ctx
+  /-- Proof that evaluating `schema` terminates on every JSON `Value`. -/
   terminates : ∀ v : Value, Terminates reg ctx schema v
 
 namespace TotalSchema
@@ -793,6 +799,7 @@ theorem extension_injective (reg : Registry) (ctx : EvalCtx) :
 
 -- Bounded Partial Order
 
+/-- Semantic subsumption (`≤`) lifted to `TotalSchemaQuot reg ctx`. -/
 def le {reg : Registry} {ctx : EvalCtx} (q1 q2 : TotalSchemaQuot reg ctx) : Prop :=
   Quotient.lift₂ (fun a b : TotalSchema reg ctx => SchemaSubsumesIn reg ctx a.schema b.schema)
     (fun _ _ _ _ h1 h2 => propext ⟨fun hsub v hv => (h2 v).mp (hsub v ((h1 v).mpr hv)),
@@ -818,7 +825,9 @@ theorem le_antisymm {reg : Registry} {ctx : EvalCtx} {q1 q2 : TotalSchemaQuot re
     (h12 : q1 ≤ q2) (h21 : q2 ≤ q1) : q1 = q2 :=
   ext fun v => ⟨(le_iff_validates q1 q2).mp h12 v, (le_iff_validates q2 q1).mp h21 v⟩
 
+/-- Top element (`true`) of `TotalSchemaQuot reg ctx`. -/
 def top {reg : Registry} {ctx : EvalCtx} : TotalSchemaQuot reg ctx := mk TotalSchema.top
+/-- Bottom element (`false`) of `TotalSchemaQuot reg ctx`. -/
 def bot {reg : Registry} {ctx : EvalCtx} : TotalSchemaQuot reg ctx := mk TotalSchema.bot
 
 @[simp]
@@ -1509,6 +1518,7 @@ def SchemaQuot : Type :=
 
 namespace SchemaQuot
 
+/-- Canonical projection into `Draft202012.SchemaQuot`. -/
 def mk (s : Draft202012.Schema) : Draft202012.SchemaQuot :=
   Quotient.mk SchemaEquiv.setoid s
 
@@ -1523,6 +1533,7 @@ theorem ind₂ {motive : Draft202012.SchemaQuot → Draft202012.SchemaQuot → P
     (q1 q2 : Draft202012.SchemaQuot) : motive q1 q2 :=
   Quotient.ind₂ h q1 q2
 
+/-- Semantic validation predicate lifted to `Draft202012.SchemaQuot`. -/
 def validates (q : Draft202012.SchemaQuot) (v : Value) : Prop :=
   Quotient.lift (fun s => Draft202012.ValidatesClosed s v)
     (fun _ _ (h : Draft202012.SchemaEquiv _ _) => propext (h v)) q
@@ -1550,6 +1561,7 @@ theorem eq_iff_validates {q1 q2 : Draft202012.SchemaQuot} :
     q1 = q2 ↔ ∀ v : Value, q1.validates v ↔ q2.validates v :=
   ⟨fun h _ => h ▸ Iff.rfl, ext⟩
 
+/-- Semantic extension predicate of a `Draft202012.SchemaQuot` class. -/
 def extension (q : Draft202012.SchemaQuot) : Value → Prop := q.validates
 
 theorem extension_injective : Function.Injective extension := by
@@ -1571,6 +1583,7 @@ theorem toCoreQuot_injective : Function.Injective toCoreQuot := by
   intro q1 q2 h
   exact ext fun v => by rw [← validates_toCoreQuot q1 v, ← validates_toCoreQuot q2 v, h]
 
+/-- Semantic subsumption (`≤`) on `Draft202012.SchemaQuot`. -/
 def le (q1 q2 : Draft202012.SchemaQuot) : Prop :=
   Quotient.lift₂ Draft202012.SchemaSubsumes
     (fun _ _ _ _ h1 h2 => propext ⟨fun hsub v hv => (h2 v).mp (hsub v ((h1 v).mpr hv)),
@@ -1594,7 +1607,9 @@ theorem le_trans {q1 q2 q3 : Draft202012.SchemaQuot} (h12 : q1 ≤ q2) (h23 : q2
 theorem le_antisymm {q1 q2 : Draft202012.SchemaQuot} (h12 : q1 ≤ q2) (h21 : q2 ≤ q1) : q1 = q2 :=
   ext fun v => ⟨(le_iff_validates q1 q2).mp h12 v, (le_iff_validates q2 q1).mp h21 v⟩
 
+/-- Top element (`true`) of `Draft202012.SchemaQuot`. -/
 def top : Draft202012.SchemaQuot := mk Draft202012.Schema.top
+/-- Bottom element (`false`) of `Draft202012.SchemaQuot`. -/
 def bot : Draft202012.SchemaQuot := mk Draft202012.Schema.bot
 
 @[simp]
@@ -1674,6 +1689,7 @@ def SchemaQuot : Type :=
 
 namespace SchemaQuot
 
+/-- Canonical projection into `V1.SchemaQuot`. -/
 def mk (s : V1.Schema) : V1.SchemaQuot :=
   Quotient.mk SchemaEquiv.setoid s
 
@@ -1688,6 +1704,7 @@ theorem ind₂ {motive : V1.SchemaQuot → V1.SchemaQuot → Prop}
     (q1 q2 : V1.SchemaQuot) : motive q1 q2 :=
   Quotient.ind₂ h q1 q2
 
+/-- Semantic validation predicate lifted to `V1.SchemaQuot`. -/
 def validates (q : V1.SchemaQuot) (v : Value) : Prop :=
   Quotient.lift (fun s => V1.ValidatesClosed s v)
     (fun _ _ (h : V1.SchemaEquiv _ _) => propext (h v)) q
@@ -1715,6 +1732,7 @@ theorem eq_iff_validates {q1 q2 : V1.SchemaQuot} :
     q1 = q2 ↔ ∀ v : Value, q1.validates v ↔ q2.validates v :=
   ⟨fun h _ => h ▸ Iff.rfl, ext⟩
 
+/-- Semantic extension predicate of a `V1.SchemaQuot` class. -/
 def extension (q : V1.SchemaQuot) : Value → Prop := q.validates
 
 theorem extension_injective : Function.Injective extension := by
@@ -1736,6 +1754,7 @@ theorem toCoreQuot_injective : Function.Injective toCoreQuot := by
   intro q1 q2 h
   exact ext fun v => by rw [← validates_toCoreQuot q1 v, ← validates_toCoreQuot q2 v, h]
 
+/-- Semantic subsumption (`≤`) on `V1.SchemaQuot`. -/
 def le (q1 q2 : V1.SchemaQuot) : Prop :=
   Quotient.lift₂ V1.SchemaSubsumes
     (fun _ _ _ _ h1 h2 => propext ⟨fun hsub v hv => (h2 v).mp (hsub v ((h1 v).mpr hv)),
@@ -1759,7 +1778,9 @@ theorem le_trans {q1 q2 q3 : V1.SchemaQuot} (h12 : q1 ≤ q2) (h23 : q2 ≤ q3) 
 theorem le_antisymm {q1 q2 : V1.SchemaQuot} (h12 : q1 ≤ q2) (h21 : q2 ≤ q1) : q1 = q2 :=
   ext fun v => ⟨(le_iff_validates q1 q2).mp h12 v, (le_iff_validates q2 q1).mp h21 v⟩
 
+/-- Top element (`true`) of `V1.SchemaQuot`. -/
 def top : V1.SchemaQuot := mk V1.Schema.top
+/-- Bottom element (`false`) of `V1.SchemaQuot`. -/
 def bot : V1.SchemaQuot := mk V1.Schema.bot
 
 @[simp]

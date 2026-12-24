@@ -11,7 +11,7 @@
 import Jsonschema
 
 open Jsonschema Jsonschema.Referencing Jsonschema.Spec Jsonschema.Eval
-open Jsonschema.Optimize Jsonschema.Theorems
+open Jsonschema.Optimize
 
 def userSchema : Draft202012.Schema := schema%
   object {
@@ -23,6 +23,11 @@ def validateExample : Except String Bool := do
   (Draft202012.compile userSchema).isValidJson instanceJson
 ```
 
+## Architecture
+
+- **Core package (`Jsonschema`)**: zero-dependency pure Lean 4 runtime validator, dialect-typed ASTs (`Draft202012.Schema`, `V1.Schema`), `schema%` compile-time DSL, verified lockstep Thompson NFA regex engine (`RegexProofs`), guardedness termination (`jsonschema_wf`), and multi-tier verified optimizing compiler (`Optimize.*`, `Eval.*`).
+- **Meta-theory & ecosystem package (`interop/`, `JsonschemaInterop`)**: purely theoretical results not required to run the compiled validator — algebraic equivalence/subsumption laws, semantic quotients & Mathlib `BooleanAlgebra` (with Cantor incompleteness and computable `DecidableLE` / `DecidableEq` on the 28-keyword decidable sublattice via `Sat`), Cslib 17-keyword contextual equivalence, full abstraction & coarsest-congruence hierarchy, official Draft 2020-12 / v1 meta-schema self-validation, typed-AST adequacy, dialect separation & Cslib `LTS.Terminating`, production NFA ↔ Cslib `εNA` language equality, and Plausible / `hypothesis-jsonschema` property-based testing.
+
 ## Development & Verification
 
 ``` sh
@@ -30,8 +35,8 @@ def validateExample : Except String Bool := do
 lake build --wfail Jsonschema ProofTests jsonschema_suite jsonschema_bench
 
 # Replay compiled proofs independently through Lean's kernel checker
-lake env leanchecker --fresh Jsonschema
-lake env leanchecker ProofTests
+lake env leanexport Jsonschema > /tmp/jsonschema.ndjson && lake env leanchecker --from-export /tmp/jsonschema.ndjson
+lake env leanexport ProofTests > /tmp/prooftests.ndjson && lake env leanchecker --from-export /tmp/prooftests.ndjson
 
 # Run the full test suite (proof tests, JSON Schema Test Suite & differential checks)
 lake test
@@ -44,7 +49,8 @@ lake env lean -DwarningAsError=true examples/basic.lean
 
 # Build, kernel-check, lint & test the optional Mathlib + Cslib + Plausible bridge (interop/)
 (cd interop && lake exe cache get && lake build --wfail JsonschemaInterop InteropTests interop_fuzz)
-(cd interop && lake env leanchecker JsonschemaInterop InteropTests)
+(cd interop && lake env leanexport JsonschemaInterop > /tmp/jsonschema_interop.ndjson && lake env leanchecker --from-export /tmp/jsonschema_interop.ndjson)
+(cd interop && lake env leanexport InteropTests > /tmp/interop_tests.ndjson && lake env leanchecker --from-export /tmp/interop_tests.ndjson)
 (cd interop && lake lint -- JsonschemaInterop)
 (cd interop && lake test)
 ```

@@ -2796,6 +2796,7 @@ def emitsNoEvalAnnots : Schema → Bool
   | .bool _ => true
   | .obj o => objEmitsNoEvalAnnots o
 
+/-- Structural check that a `SchemaObj` emits no evaluation annotations. -/
 def objEmitsNoEvalAnnots : SchemaObj → Bool
   | { ref, dynamicRef, allOf, anyOf, oneOf, «if», «then», «else», dependentSchemas,
       prefixItems, items, contains, properties, patternProperties, additionalProperties,
@@ -2812,22 +2813,27 @@ def objEmitsNoEvalAnnots : SchemaObj → Bool
     (if «if».isSome then optNEA «if» && optNEA «then» && optNEA «else» else true) &&
     optAssocNEA dependentSchemas
 
+/-- Lift `emitsNoEvalAnnots` to `Option Schema`. -/
 def optNEA : Option Schema → Bool
   | none => true
   | some s => emitsNoEvalAnnots s
 
+/-- Lift `emitsNoEvalAnnots` to `List Schema`. -/
 def listNEA : List Schema → Bool
   | [] => true
   | s :: rest => emitsNoEvalAnnots s && listNEA rest
 
+/-- Lift `emitsNoEvalAnnots` to `Option (List Schema)`. -/
 def optListNEA : Option (List Schema) → Bool
   | none => true
   | some ss => listNEA ss
 
+/-- Lift `emitsNoEvalAnnots` to `List (String × Schema)`. -/
 def assocNEA : List (String × Schema) → Bool
   | [] => true
   | (_, s) :: rest => emitsNoEvalAnnots s && assocNEA rest
 
+/-- Lift `emitsNoEvalAnnots` to `Option (List (String × Schema))`. -/
 def optAssocNEA : Option (List (String × Schema)) → Bool
   | none => true
   | some ps => assocNEA ps

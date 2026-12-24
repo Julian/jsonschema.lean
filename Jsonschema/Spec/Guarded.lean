@@ -2159,6 +2159,60 @@ theorem checkMultiDynInPlaceDepth_sound {reg : Registry} {D : Nat} {spec : Speci
                    by simp only [EvalCtx.withInstanceLoc, hd']; exact hallUp⟩
 
 /--
+Construct the underlying `GuardedInvariant reg D` for a multi-resource `$ref` + `$dynamicRef`
+guardedness check (`isMultiResourceDynGuarded`).
+-/
+def GuardedInvariant.of_multiResourceDyn {reg : Registry}
+    {spec : Specification} {entries : List (String × Schema)}
+    (refMap : String → String → Option (String × Schema))
+    (dynMap : String → String → List (String × Schema))
+    (ScopeInv : DynamicScope → Prop)
+    (D : Nat)
+    (hmapRef : ∀ curUri refStr nextUri target,
+      refMap curUri refStr = some (nextUri, target) →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveRef scope spec.dialect refStr = some t ∧
+             t.schema = target ∧ t.spec = spec ∧
+             t.dynamicScope.currentBaseUri = nextUri ∧ ScopeInv t.dynamicScope) ∧
+      (nextUri, target) ∈ entries)
+    (hmapDyn : ∀ curUri drefStr,
+      (dynMap curUri drefStr).isEmpty = false →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveDynamicRef scope spec.dialect drefStr = some t ∧
+             (t.dynamicScope.currentBaseUri, t.schema) ∈ dynMap curUri drefStr ∧
+             t.spec = spec ∧ ScopeInv t.dynamicScope) ∧
+      ∀ p ∈ dynMap curUri drefStr, p ∈ entries)
+    (hguarded : isMultiResourceDynGuarded refMap dynMap D entries = true) :
+    GuardedInvariant reg D :=
+  let hresRef : ∀ curUri refStr nextUri target,
+      refMap curUri refStr = some (nextUri, target) →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveRef scope spec.dialect refStr = some t ∧
+             t.schema = target ∧ t.spec = spec ∧
+             t.dynamicScope.currentBaseUri = nextUri ∧ ScopeInv t.dynamicScope) ∧
+      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D nextUri) target = true := by
+    intro curUri refStr nextUri target hlk
+    have ⟨ht, hmem⟩ := hmapRef curUri refStr nextUri target hlk
+    exact ⟨ht, List.all_eq_true.mp hguarded (nextUri, target) hmem⟩
+  let hresDyn : ∀ curUri drefStr,
+      (dynMap curUri drefStr).isEmpty = false →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveDynamicRef scope spec.dialect drefStr = some t ∧
+             (t.dynamicScope.currentBaseUri, t.schema) ∈ dynMap curUri drefStr ∧
+             t.spec = spec ∧ ScopeInv t.dynamicScope) ∧
+      ∀ p ∈ dynMap curUri drefStr,
+        checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D p.1) p.2 = true := by
+    intro curUri drefStr hne
+    have ⟨ht, hmem⟩ := hmapDyn curUri drefStr hne
+    exact ⟨ht, fun p hp => List.all_eq_true.mp hguarded p (hmem p hp)⟩
+  { inv := fun c s =>
+      c.spec = spec ∧
+      ScopeInv c.dynamicScope ∧
+      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D c.dynamicScope.currentBaseUri) s = true
+    closed := fun c s ⟨hc1, hc2, hc3⟩ =>
+      checkMultiDynInPlaceDepth_sound hresRef hresDyn D c s hc1 hc2 hc3 (checkAllSubschemas_top hc3) }
+
+/--
 **Sound Multi-Resource & `$dynamicRef` Guardedness Theorem (`Guarded.of_multiResourceDyn`)**:
 Proves `Guarded reg ctx root` for arbitrary registries using both `$ref` and `$dynamicRef`
 (including Draft 2020-12 and v1 meta-schemas) whenever all registered entries pass the decidable
@@ -2190,36 +2244,9 @@ def Guarded.of_multiResourceDyn {reg : Registry} {ctx : EvalCtx} {root : Schema}
       ∀ p ∈ dynMap curUri drefStr, p ∈ entries)
     (hguarded : isMultiResourceDynGuarded refMap dynMap D entries = true) :
     Guarded reg ctx root :=
-  let hresRef : ∀ curUri refStr nextUri target,
-      refMap curUri refStr = some (nextUri, target) →
-      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
-        ∃ t, reg.resolveRef scope spec.dialect refStr = some t ∧
-             t.schema = target ∧ t.spec = spec ∧
-             t.dynamicScope.currentBaseUri = nextUri ∧ ScopeInv t.dynamicScope) ∧
-      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D nextUri) target = true := by
-    intro curUri refStr nextUri target hlk
-    have ⟨ht, hmem⟩ := hmapRef curUri refStr nextUri target hlk
-    exact ⟨ht, List.all_eq_true.mp hguarded (nextUri, target) hmem⟩
-  let hresDyn : ∀ curUri drefStr,
-      (dynMap curUri drefStr).isEmpty = false →
-      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
-        ∃ t, reg.resolveDynamicRef scope spec.dialect drefStr = some t ∧
-             (t.dynamicScope.currentBaseUri, t.schema) ∈ dynMap curUri drefStr ∧
-             t.spec = spec ∧ ScopeInv t.dynamicScope) ∧
-      ∀ p ∈ dynMap curUri drefStr,
-        checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D p.1) p.2 = true := by
-    intro curUri drefStr hne
-    have ⟨ht, hmem⟩ := hmapDyn curUri drefStr hne
-    exact ⟨ht, fun p hp => List.all_eq_true.mp hguarded p (hmem p hp)⟩
-  let G : GuardedInvariant reg D := {
-    inv := fun c s =>
-      c.spec = spec ∧
-      ScopeInv c.dynamicScope ∧
-      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D c.dynamicScope.currentBaseUri) s = true
-    closed := fun c s ⟨hc1, hc2, hc3⟩ =>
-      checkMultiDynInPlaceDepth_sound hresRef hresDyn D c s hc1 hc2 hc3 (checkAllSubschemas_top hc3)
-  }
-  Guarded.of_invariant G ⟨hcs, hscope0, List.all_eq_true.mp hguarded (ctx.dynamicScope.currentBaseUri, root) hrootMem⟩
+  Guarded.of_invariant
+    (GuardedInvariant.of_multiResourceDyn refMap dynMap ScopeInv D hmapRef hmapDyn hguarded)
+    ⟨hcs, hscope0, List.all_eq_true.mp hguarded (ctx.dynamicScope.currentBaseUri, root) hrootMem⟩
 
 end Jsonschema.Spec
 

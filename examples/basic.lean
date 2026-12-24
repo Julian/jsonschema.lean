@@ -1,7 +1,7 @@
 import Jsonschema
 
 open Jsonschema Jsonschema.Referencing Jsonschema.Spec Jsonschema.Eval
-open Jsonschema.Optimize Jsonschema.Theorems
+open Jsonschema.Optimize
 
 /-! ### 1. Dialect-Typed Schemas (`Draft202012.Schema` & `V1.Schema`) & Runtime Validation -/
 

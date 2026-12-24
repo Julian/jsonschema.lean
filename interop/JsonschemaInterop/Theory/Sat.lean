@@ -1,6 +1,6 @@
 module
 
-public import Jsonschema.Theorems
+public import JsonschemaInterop.Theory.Theorems
 
 @[expose] public section
 
@@ -41,6 +41,7 @@ def isDecidableFragment : Schema → Bool
   | .bool _ => true
   | .obj o => objIsDecidable o
 
+/-- Structural decidable-fragment predicate on a `SchemaObj`. -/
 def objIsDecidable : SchemaObj → Bool
   | { id, schemaUri, ref, dynamicRef, pattern, patternProperties, propertyNames,
       contains, minContains, maxContains, uniqueItems,
@@ -58,22 +59,27 @@ def objIsDecidable : SchemaObj → Bool
     optListDec prefixItems && optDec items &&
     optAssocDec properties && optDec additionalProperties
 
+/-- Lift `isDecidableFragment` to `Option Schema`. -/
 def optDec : Option Schema → Bool
   | none => true
   | some s => isDecidableFragment s
 
+/-- Lift `isDecidableFragment` to `List Schema`. -/
 def listDec : List Schema → Bool
   | [] => true
   | s :: rest => isDecidableFragment s && listDec rest
 
+/-- Lift `isDecidableFragment` to `Option (List Schema)`. -/
 def optListDec : Option (List Schema) → Bool
   | none => true
   | some ss => listDec ss
 
+/-- Lift `isDecidableFragment` to `List (String × Schema)`. -/
 def assocDec : List (String × Schema) → Bool
   | [] => true
   | (_, s) :: rest => isDecidableFragment s && assocDec rest
 
+/-- Lift `isDecidableFragment` to `Option (List (String × Schema))`. -/
 def optAssocDec : Option (List (String × Schema)) → Bool
   | none => true
   | some ps => assocDec ps
@@ -547,11 +553,13 @@ def eval : Form → Value → Bool
     | .obj fs => fs.any fun (k, val) => !cov.contains k && f.eval val
     | _ => false
 
+/-- Conjunction of a list of formulas (`true` for empty list). -/
 def bigAnd : List Form → Form
   | [] => .top
   | [f] => f
   | f :: rest => .and f (bigAnd rest)
 
+/-- Disjunction of a list of formulas (`false` for empty list). -/
 def bigOr : List Form → Form
   | [] => .bot
   | [f] => f
@@ -817,12 +825,14 @@ end Form
 
 /-- Exact `oneOf` encoding as a boolean formula: `⋁_i (f_i ∧ ⋀_{j ≠ i} ¬f_j)`. -/
 def encodeOneOf (fs : List Form) : Form :=
-  let rec go (before : List Form) : List Form → Form
+  go [] fs
+where
+  /-- Recursive accumulator for `encodeOneOf`. -/
+  go (before : List Form) : List Form → Form
     | [] => .bot
     | f :: after =>
       let branch := Form.and f (Form.bigAnd ((before ++ after).map Form.not))
       Form.or branch (go (before ++ [f]) after)
-  go [] fs
 
 private theorem encodeOneOf_go_eval (before rest : List Form) (v : Value) :
     (encodeOneOf.go before rest).eval v =
@@ -861,6 +871,7 @@ theorem encodeOneOf_eval (fs : List Form) (v : Value) :
   rw [encodeOneOf_go_eval]
   simp
 
+/-- Lower the validation keywords of a `SchemaObj` into a list of `Form` conjuncts. -/
 def lowerValForms (o : SchemaObj) : List Form :=
   (match o.«type» with | none => [] | some ts => [.bigOr (ts.map .hasType)]) ++
   (match o.«enum» with | none => [] | some es => [.bigOr (es.map .isConst)]) ++
@@ -2664,11 +2675,17 @@ theorem solveBool_complete_noPosConst {cube : List Lit}
 
 /-- Parsed summary of numeric literals in a cube. -/
 structure NumCube where
+  /-- Optional lower bound `(d, strict)` (`d < x` if `strict`, else `d ≤ x`). -/
   lo : Option (Decimal × Bool) := none
+  /-- Optional upper bound `(d, strict)` (`x < d` if `strict`, else `x ≤ d`). -/
   hi : Option (Decimal × Bool) := none
+  /-- Positive `multipleOf` divisors required to divide the witness. -/
   posMults : List Decimal := []
+  /-- Negated `multipleOf` divisors forbidden from dividing the witness. -/
   negMults : List Decimal := []
+  /-- Specific numeric values excluded by negated `const`/`enum` literals. -/
   excluded : List Decimal := []
+  /-- Flag set when a non-positive `multipleOf` divisor makes the cube unsatisfiable. -/
   badPosMult : Bool := false
 
 /-- Merge two numeric lower bounds (`(d, strict)` means `d < x` if `strict`, else `d ≤ x`). -/
@@ -3083,6 +3100,7 @@ def numCandidates (nc : NumCube) : List Decimal :=
         else numCandidatesOpen nc
     | _, _ => numCandidatesOpen nc
 where
+  /-- Enumerate candidate decimals for an open or half-bounded numeric interval. -/
   numCandidatesOpen (nc : NumCube) : List Decimal :=
     let r := nc.excluded.length
     if nc.posMults.isEmpty then
@@ -3945,10 +3963,14 @@ theorem solveNumCube_complete {cube : List Lit}
 
 /-- Parsed summary of string literals in a cube. -/
 structure StrCube where
+  /-- Minimum required string length. -/
   lo : Nat := 0
+  /-- Optional maximum allowed string length. -/
   hi : Option Nat := none
+  /-- Excluded string constants from negated `const`/`enum` literals. -/
   excluded : List String := []
 
+/-- Parse a list of string-domain literals into a `StrCube`. -/
 def parseStrCube : List Lit → StrCube
   | [] => {}
   | l :: rest =>
@@ -3959,6 +3981,7 @@ def parseStrCube : List Lit → StrCube
       | .strNeq s => { sc with excluded := s :: sc.excluded }
       | _ => sc
 
+/-- Satisfaction predicate of a `StrCube` on a string `s`. -/
 def StrCube.Sat (sc : StrCube) (s : String) : Prop :=
   sc.lo ≤ s.length ∧
   (match sc.hi with | none => True | some h => s.length ≤ h) ∧
@@ -4008,7 +4031,7 @@ private theorem mem_allValidChars (c : Char) : c ∈ allValidChars := by
   unfold allValidChars
   rw [List.mem_append, List.mem_map, List.mem_map]
   have htn : c.toNat = c.val.toNat := rfl
-  rcases c.valid with h1 | ⟨h2, h3⟩
+  rcases c.isValidChar_val with h1 | ⟨h2, h3⟩
   · left
     exact ⟨c.toNat, List.mem_range.mpr (by omega), Char.ofNat_toNat c⟩
   · right
@@ -4027,7 +4050,7 @@ private theorem mem_allStringsOfLen (n : Nat) (s : String) (hlen : s.length = n)
   | zero =>
     simp only [allStringsOfLen, List.mem_cons, List.not_mem_nil, or_false]
     have hnil : s.toList = [] := List.eq_nil_of_length_eq_zero (by simpa [String.length_toList] using hlen)
-    rw [← String.ofList_toList (s := s), hnil]
+    rw [← String.ofList_toList (s := s), hnil, String.ofList_nil]
   | succ k ih =>
     have hcs : s.toList.length = k + 1 := by simpa [String.length_toList] using hlen
     cases htl : s.toList with
@@ -4081,7 +4104,7 @@ theorem solveStrCube_sound {cube : List Lit} {w : Value} (h : solveStrCube cube 
     exact ⟨by simp [Value.WellFormed], rfl, hsat⟩
 
 private theorem char_toNat_ofNat_lt {n : Nat} (h : n < 55296) : (Char.ofNat n).toNat = n := by
-  have hv : Nat.isValidChar n := Or.inl h
+  have hv : Nat.IsValidChar n := Or.inl h
   unfold Char.ofNat
   simp only [hv, ↓reduceDIte, Char.toNat, Char.ofNatAux]
   rfl
@@ -4117,7 +4140,7 @@ theorem solveStrCube_complete {cube : List Lit}
         have hs0nil : s0 = "" := by
           have h0 : s0.toList.length = 0 := by rw [String.length_toList]; omega
           have := List.eq_nil_of_length_eq_zero h0
-          rw [← String.ofList_toList (s := s0), this]
+          rw [← String.ofList_toList (s := s0), this, String.ofList_nil]
         subst hs0nil
         exact ⟨"", List.mem_cons_self, hlo0, by rw [hHi]; exact hhi0, hex0⟩
       · have hne0 : (h == 0) = false := beq_false_of_ne hh0
@@ -4278,12 +4301,18 @@ private theorem mapMOption_complete {α β : Type} {f : α → Option β} {xs : 
 
 /-- Parsed summary of array literals in a cube. -/
 structure ArrCube where
+  /-- Minimum required array length. -/
   lo : Nat := 0
+  /-- Optional maximum allowed array length. -/
   hi : Option Nat := none
+  /-- Positional element constraints `(index, formula)`. -/
   elems : List (Nat × Form) := []
+  /-- Universal tail constraints `(startIndex, formula)`. -/
   tails : List (Nat × Form) := []
+  /-- Existential tail constraints `(startIndex, formula)`. -/
   exTails : List (Nat × Form) := []
 
+/-- Parse a list of array-domain literals into an `ArrCube`. -/
 def parseArrCube : List Lit → ArrCube
   | [] => {}
   | l :: rest =>
@@ -4296,6 +4325,7 @@ def parseArrCube : List Lit → ArrCube
       | .arrExistsTail s f => { ac with exTails := (s, f) :: ac.exTails }
       | _ => ac
 
+/-- Satisfaction predicate of an `ArrCube` on a list of JSON elements `xs`. -/
 def ArrCube.Sat (ac : ArrCube) (xs : List Value) : Prop :=
   ac.lo ≤ xs.length ∧
   (match ac.hi with | none => True | some h => xs.length ≤ h) ∧
@@ -5292,14 +5322,22 @@ private theorem freshKey_inj (M : List String) {i j : Nat} (h : freshKey M i = f
 
 /-- Parsed summary of object literals in a cube. -/
 structure ObjCube where
+  /-- Minimum required property count. -/
   lo : Nat := 0
+  /-- Optional maximum allowed property count. -/
   hi : Option Nat := none
+  /-- Keys required to be present. -/
   req : List String := []
+  /-- Keys forbidden from being present. -/
   forb : List String := []
+  /-- Value constraints on named properties. -/
   props : List (String × Form) := []
+  /-- Universal additional-property constraints `(coveredKeys, formula)`. -/
   addUniv : List (List String × Form) := []
+  /-- Existential additional-property constraints `(coveredKeys, formula)`. -/
   addEx : List (List String × Form) := []
 
+/-- Parse a list of object-domain literals into an `ObjCube`. -/
 def parseObjCube : List Lit → ObjCube
   | [] => {}
   | l :: rest =>
@@ -5314,6 +5352,7 @@ def parseObjCube : List Lit → ObjCube
       | .objExistsAdd cov f => { oc with addEx := (cov, f) :: oc.addEx }
       | _ => oc
 
+/-- Satisfaction predicate of an `ObjCube` on an object field list `fs`. -/
 def ObjCube.Sat (oc : ObjCube) (fs : List (String × Value)) : Prop :=
   oc.lo ≤ fs.length ∧
   (match oc.hi with | none => True | some h => fs.length ≤ h) ∧
