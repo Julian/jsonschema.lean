@@ -1710,7 +1710,158 @@ error: 'schema%' expects target type Draft202012.Schema, V1.Schema, or Jsonschem
 #guard_msgs in
 example : Nat := schema% integer
 
-/-! ### 9. Headline `#guard_msgs` Axiom Pins & Whole-Library Environment Audit -/
+/-! ### 9. Verified Satisfiability, Witness Generation, Subsumption & Equivalence Decider Tests -/
+
+section DeciderTests
+
+open Jsonschema.Decide
+
+-- Helper: check `decideSat s` produces a witness that the verified fast evaluator accepts
+private def satWitnessValid (s : Schema) : Bool :=
+  match decideSat s with
+  | .sat w => evalFastNoAnnot Specification.draft202012.vocabularies s w
+  | .unsat => false
+
+private def isUnsat (s : Schema) : Bool :=
+  match decideSat s with
+  | .unsat => true
+  | .sat _ => false
+
+-- Helper: check `findSubsumptionCounterexample s1 s2` produces a genuine counterexample (`s1` accepts, `s2` rejects)
+private def counterexampleValid (s1 s2 : Schema) : Bool :=
+  match findSubsumptionCounterexample s1 s2 with
+  | some w =>
+    evalFastNoAnnot Specification.draft202012.vocabularies s1 w &&
+    !evalFastNoAnnot Specification.draft202012.vocabularies s2 w
+  | none => false
+
+-- 1. Exact Decimal arithmetic (`multipleOf`, bounds, `integer`, fractional multiples)
+private def numSatSchema : Schema :=
+  .obj {
+    «type» := some [.number]
+    exclusiveMinimum := some (Decimal.ofInt 1)
+    exclusiveMaximum := some (Decimal.ofInt 2)
+    multipleOf := some ⟨5, 1⟩ -- 0.5
+  }
+
+private def numUnsatSchema : Schema :=
+  .obj {
+    «type» := some [.integer]
+    exclusiveMinimum := some (Decimal.ofInt 1)
+    exclusiveMaximum := some (Decimal.ofInt 2)
+  }
+
+#guard isDecidableFragment numSatSchema
+#guard satWitnessValid numSatSchema
+#guard isDecidableFragment numUnsatSchema
+#guard isUnsat numUnsatSchema
+
+-- Multiple-of-6 integers are subsumed by multiple-of-3 numbers, but NOT vice versa
+private def mult6Int : Schema :=
+  .obj { «type» := some [.integer], multipleOf := some (Decimal.ofInt 6) }
+private def mult3Num : Schema :=
+  .obj { «type» := some [.number], multipleOf := some (Decimal.ofInt 3) }
+
+#guard decideSubsumes mult6Int mult3Num == true
+#guard decideSubsumes mult3Num mult6Int == false
+#guard counterexampleValid mult3Num mult6Int
+
+-- 2. Strings with length bounds & negated `const`
+private def strSatSchema : Schema :=
+  .obj {
+    «type» := some [.string]
+    minLength := some 2
+    maxLength := some 2
+    «not» := some (.obj { «const» := some (.str "aa") })
+  }
+
+private def strUnsatSchema : Schema :=
+  .obj {
+    «type» := some [.string]
+    minLength := some 5
+    maxLength := some 3
+  }
+
+#guard satWitnessValid strSatSchema
+#guard isUnsat strUnsatSchema
+
+-- 3. Arrays (`prefixItems`, `items`, `minItems`, `maxItems`)
+private def arrSatSchema : Schema :=
+  .obj {
+    «type» := some [.array]
+    prefixItems := some [.obj { «type» := some [.integer], minimum := some (Decimal.ofInt 10) }]
+    items := some (.obj { «type» := some [.boolean] })
+    minItems := some 3
+    maxItems := some 4
+  }
+
+private def arrUnsatSchema : Schema :=
+  .obj {
+    «type» := some [.array]
+    prefixItems := some [.obj { «type» := some [.string] }]
+    items := some (.bool false)
+    minItems := some 2
+  }
+
+#guard satWitnessValid arrSatSchema
+#guard isUnsat arrUnsatSchema
+
+-- 4. Objects (`properties`, `required`, `dependentRequired`, `dependentSchemas`, `additionalProperties`)
+private def objSatSchema : Schema :=
+  .obj {
+    «type» := some [.object]
+    properties := some [
+      ("a", .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 1) }),
+      ("b", .obj { «type» := some [.string], minLength := some 1 })
+    ]
+    required := some ["a"]
+    dependentRequired := some [("a", ["b"])]
+    additionalProperties := some (.bool false)
+  }
+
+private def objUnsatSchema : Schema :=
+  .obj {
+    «type» := some [.object]
+    properties := some [("a", .obj { «type» := some [.integer] })]
+    required := some ["a"]
+    dependentSchemas := some [("a", .obj { properties := some [("a", .obj { «type» := some [.string] })] })]
+  }
+
+#guard satWitnessValid objSatSchema
+#guard isUnsat objUnsatSchema
+
+-- 5. Boolean combinators (`oneOf`, `not`, `if`/`then`/`else`, De Morgan semantic equivalence)
+private def oneOfSchema : Schema :=
+  .obj {
+    oneOf := some [
+      .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 10) },
+      .obj { «type» := some [.integer], maximum := some (Decimal.ofInt 20) }
+    ]
+  }
+
+private def ifThenElseSchema : Schema :=
+  .obj {
+    «if» := some (.obj { «type» := some [.integer] })
+    «then» := some (.obj { minimum := some (Decimal.ofInt 0) })
+    «else» := some (.obj { «type» := some [.string] })
+  }
+
+private def equivRhsSchema : Schema :=
+  .obj {
+    anyOf := some [
+      .obj { «type» := some [.integer], minimum := some (Decimal.ofInt 0) },
+      .obj { «type» := some [.string] }
+    ]
+  }
+
+#guard satWitnessValid oneOfSchema
+#guard decideEquiv ifThenElseSchema equivRhsSchema == true
+#guard decideSubsumes (.obj { «type» := some [.integer], minimum := some (Decimal.ofInt 5) }) ifThenElseSchema == true
+#guard counterexampleValid ifThenElseSchema (.obj { «type» := some [.integer] })
+
+end DeciderTests
+
+/-! ### 10. Headline `#guard_msgs` Axiom Pins & Whole-Library Environment Audit -/
 
 /--
 info: 'Jsonschema.Spec.evaluatesTo_det' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -1782,6 +1933,144 @@ info: 'Jsonschema.Spec.draft202012_iff_v1_recursive' depends on axioms: [propext
 #guard_msgs in
 #print axioms Jsonschema.Spec.draft202012_iff_v1_recursive
 
+/--
+info: 'Jsonschema.Regex.test_nfa_iff_regexMatches' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Regex.test_nfa_iff_regexMatches
+
+/--
+info: 'Jsonschema.Spec.localExactObsEquiv_iff_unrestrictedCtxEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.localExactObsEquiv_iff_unrestrictedCtxEquiv
+
+/--
+info: 'Jsonschema.Spec.localObsEquiv_iff_stdCtxEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.localObsEquiv_iff_stdCtxEquiv
+
+/--
+info: 'Jsonschema.Spec.schemaAnnotEquiv_strictly_finer_unrestricted' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.schemaAnnotEquiv_strictly_finer_unrestricted
+
+/--
+info: 'Jsonschema.Spec.unrestrictedCtxEquiv_strictly_finer_std' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.unrestrictedCtxEquiv_strictly_finer_std
+
+/--
+info: 'Jsonschema.Spec.stdCtxEquiv_strictly_finer_validEquiv' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.stdCtxEquiv_strictly_finer_validEquiv
+
+/--
+info: 'Jsonschema.Decide.decideSat_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Decide.decideSat_iff
+
+/--
+info: 'Jsonschema.Decide.decideSubsumes_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Decide.decideSubsumes_iff
+
+/--
+info: 'Jsonschema.Decide.decideEquiv_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Decide.decideEquiv_iff
+
+/--
+info: 'Jsonschema.Decide.findSubsumptionCounterexample_some' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Decide.findSubsumptionCounterexample_some
+
+/--
+info: 'Jsonschema.Spec.draft202012_metaschema_terminates' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_metaschema_terminates
+
+/--
+info: 'Jsonschema.Spec.v1_metaschema_terminates' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.v1_metaschema_terminates
+
+/--
+info: 'Jsonschema.Spec.regex_test_v1Anchor' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.regex_test_v1Anchor
+
+/--
+info: 'Jsonschema.Spec.regex_test_v1PropNames' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.regex_test_v1PropNames
+
+/--
+info: 'Jsonschema.Spec.draft202012_typed_ast_adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_typed_ast_adequate
+
+/--
+info: 'Jsonschema.Spec.draft202012_metaschema_self_validates' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_metaschema_self_validates
+
+/--
+info: 'Jsonschema.Spec.draft202012_all_vocab_metaschemas_validate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_all_vocab_metaschemas_validate
+
+/--
+info: 'Jsonschema.Spec.v1_typed_ast_adequate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.v1_typed_ast_adequate
+
+/--
+info: 'Jsonschema.Spec.v1_metaschema_self_validates' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.v1_metaschema_self_validates
+
+/--
+info: 'Jsonschema.Spec.draft202012_vs_v1_ref_dynamicAnchor_separation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_vs_v1_ref_dynamicAnchor_separation
+
+/--
+info: 'Jsonschema.Spec.draft202012_vs_v1_dynamicRef_bookend_separation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_vs_v1_dynamicRef_bookend_separation
+
+/--
+info: 'Jsonschema.Spec.draft202012_vs_v1_vocabulary_separation' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms Jsonschema.Spec.draft202012_vs_v1_vocabulary_separation
+
 -- Exhaustive compile-time environment audit: inspects EVERY declaration across ALL `Jsonschema.*`
 -- modules AND `ProofTests` itself using `Lean.collectAxioms`, verifying:
 --   1. Only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) are ever used.
@@ -1831,7 +2120,7 @@ run_cmd do
     auditedDecls := auditedDecls + 1
     let errs ← checkDecl declName cinfo
     failures := failures ++ errs
-  if auditedMods < 35 || auditedDecls < 10000 then
+  if auditedMods < 40 || auditedDecls < 10000 then
     throwError m!"whole-library audit covered unexpectedly few targets: {auditedMods} modules, {auditedDecls} declarations"
   if !failures.isEmpty then
     throwError m!"whole-library audit failed with {failures.size} issue(s):\n{"\n".intercalate (failures[:25].toArray.toList)}"

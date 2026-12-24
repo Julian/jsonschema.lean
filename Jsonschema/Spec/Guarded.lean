@@ -1865,6 +1865,362 @@ def Guarded.of_multiRegistry (spec : Specification) (entries : List (String × S
   }
   Guarded.of_invariant G ⟨rfl, List.all_eq_true.mp hguarded (rootUri, root) hroot⟩
 
+/-! ### Sound Multi-Resource & `$dynamicRef` Guardedness Checker -/
+
+/--
+Check that every in-place chain from `(curUri, s)` terminates within `d` steps across an arbitrary
+multi-resource reference table `refMap` AND a sound over-approximation `dynMap` of all possible
+`$dynamicRef` targets from `(curUri, drefStr)` (without embedded `$id` subschemas).
+
+Crucially, this handles the official JSON Schema Draft 2020-12 meta-schema (8 resources linked by
+`$ref` and `$dynamicRef: "#meta"`) AND the official JSON Schema v1 meta-schema (which has an
+in-place `"$dynamicRef": "extension"` at the root and recursive `"$dynamicRef": "meta"` under
+child applicators).
+-/
+def checkMultiDynInPlaceDepth
+    (refMap : String → String → Option (String × Schema))
+    (dynMap : String → String → List (String × Schema)) :
+    Nat → String → Schema → Bool
+  | _, _, .bool _ => true
+  | 0, _, .obj _ => false
+  | d + 1, curUri, .obj o =>
+    let okRef := match o.ref with
+      | none => true
+      | some r => match refMap curUri r with
+        | none => false
+        | some (nextUri, target) => checkMultiDynInPlaceDepth refMap dynMap d nextUri target
+    let okDRef := match o.dynamicRef with
+      | none => true
+      | some dr =>
+        let targets := dynMap curUri dr
+        !targets.isEmpty && targets.all fun p => checkMultiDynInPlaceDepth refMap dynMap d p.1 p.2
+    let okAll := match o.allOf with
+      | none => true
+      | some subs => subs.all fun sub => schemaHasNoId sub && checkMultiDynInPlaceDepth refMap dynMap d curUri sub
+    let okAny := match o.anyOf with
+      | none => true
+      | some subs => subs.all fun sub => schemaHasNoId sub && checkMultiDynInPlaceDepth refMap dynMap d curUri sub
+    let okOne := match o.oneOf with
+      | none => true
+      | some subs => subs.all fun sub => schemaHasNoId sub && checkMultiDynInPlaceDepth refMap dynMap d curUri sub
+    let okNot := match o.«not» with
+      | none => true
+      | some sub => schemaHasNoId sub && checkMultiDynInPlaceDepth refMap dynMap d curUri sub
+    let okIte := match o.«if» with
+      | none => true
+      | some ifS =>
+        schemaHasNoId ifS && checkMultiDynInPlaceDepth refMap dynMap d curUri ifS &&
+        (match o.«then» with | none => true | some sub => schemaHasNoId sub && checkMultiDynInPlaceDepth refMap dynMap d curUri sub) &&
+        (match o.«else» with | none => true | some sub => schemaHasNoId sub && checkMultiDynInPlaceDepth refMap dynMap d curUri sub)
+    let okDep := match o.dependentSchemas with
+      | none => true
+      | some deps => deps.all fun p => schemaHasNoId p.2 && checkMultiDynInPlaceDepth refMap dynMap d curUri p.2
+    let okPre := match o.prefixItems with | none => true | some ps => ps.all schemaHasNoId
+    let okIt := match o.items with | none => true | some s => schemaHasNoId s
+    let okCont := match o.contains with | none => true | some s => schemaHasNoId s
+    let okProp := match o.properties with | none => true | some ps => ps.all fun p => schemaHasNoId p.2
+    let okPat := match o.patternProperties with | none => true | some ps => ps.all fun p => schemaHasNoId p.2
+    let okAdd := match o.additionalProperties with | none => true | some s => schemaHasNoId s
+    let okPn := match o.propertyNames with | none => true | some s => schemaHasNoId s
+    let okUi := match o.unevaluatedItems with | none => true | some s => schemaHasNoId s
+    let okUp := match o.unevaluatedProperties with | none => true | some s => schemaHasNoId s
+    okRef && okDRef && okAll && okAny && okOne && okNot && okIte && okDep &&
+    okPre && okIt && okCont && okProp && okPat && okAdd && okPn && okUi && okUp
+
+/-- Decidable `$dynamicRef`-aware multi-resource guardedness check over a finite table of
+`(baseUri, schema)` entries. -/
+def isMultiResourceDynGuarded
+    (refMap : String → String → Option (String × Schema))
+    (dynMap : String → String → List (String × Schema))
+    (D : Nat) (entries : List (String × Schema)) : Bool :=
+  entries.all fun (uri, s) => checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D uri) s
+
+theorem checkMultiDynInPlaceDepth_sound {reg : Registry} {D : Nat} {spec : Specification}
+    {refMap : String → String → Option (String × Schema)}
+    {dynMap : String → String → List (String × Schema)}
+    {ScopeInv : DynamicScope → Prop}
+    (hresRef : ∀ curUri refStr nextUri target,
+      refMap curUri refStr = some (nextUri, target) →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveRef scope spec.dialect refStr = some t ∧
+             t.schema = target ∧ t.spec = spec ∧
+             t.dynamicScope.currentBaseUri = nextUri ∧ ScopeInv t.dynamicScope) ∧
+      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D nextUri) target = true)
+    (hresDyn : ∀ curUri drefStr,
+      (dynMap curUri drefStr).isEmpty = false →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveDynamicRef scope spec.dialect drefStr = some t ∧
+             (t.dynamicScope.currentBaseUri, t.schema) ∈ dynMap curUri drefStr ∧
+             t.spec = spec ∧ ScopeInv t.dynamicScope) ∧
+      ∀ p ∈ dynMap curUri drefStr,
+        checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D p.1) p.2 = true) :
+    let inv : EvalCtx → Schema → Prop := fun ctx s =>
+      ctx.spec = spec ∧
+      ScopeInv ctx.dynamicScope ∧
+      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D ctx.dynamicScope.currentBaseUri) s = true
+    ∀ d ctx s,
+      ctx.spec = spec →
+      ScopeInv ctx.dynamicScope →
+      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D ctx.dynamicScope.currentBaseUri) s = true →
+      checkMultiDynInPlaceDepth refMap dynMap d ctx.dynamicScope.currentBaseUri s = true →
+      InPlaceStep reg D inv d ctx s := by
+  intro inv d
+  induction d with
+  | zero =>
+    intro ctx s _ _ _ hdep
+    cases s with
+    | bool _ => trivial
+    | obj _ => cases hdep
+  | succ d' ih =>
+    intro ctx s hcs hsc hall hdep
+    cases s with
+    | bool _ => trivial
+    | obj o =>
+      simp only [checkAllSubschemas, checkAllSubschemasObj_unfold, Bool.and_eq_true] at hall
+      rcases hall with ⟨_, ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hallAll⟩, hallAny⟩, hallOne⟩, hallNot⟩,
+        hallIf⟩, hallThen⟩, hallElse⟩, hallDep⟩, hallPre⟩, hallIt⟩, hallCont⟩, hallProp⟩,
+        hallPat⟩, hallAdd⟩, hallPn⟩, hallUi⟩, hallUp⟩⟩
+      simp only [checkMultiDynInPlaceDepth, Bool.and_eq_true] at hdep
+      rcases hdep with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hRef, hDRef⟩, hAll⟩, hAny⟩, hOne⟩, hNot⟩, hIte⟩, hDep⟩,
+        hPre⟩, hIt⟩, hCont⟩, hProp⟩, hPat⟩, hAdd⟩, hPn⟩, hUi⟩, hUp⟩
+      simp only [InPlaceStep]
+      refine ⟨?_, ?_, ?_, ?_⟩
+      -- 1. $ref
+      · intro _
+        cases hro : o.ref with
+        | none => trivial
+        | some refStr =>
+          rw [hro] at hRef; dsimp only at hRef
+          cases hlk : refMap ctx.dynamicScope.currentBaseUri refStr with
+          | none => rw [hlk] at hRef; cases hRef
+          | some pair =>
+            rcases pair with ⟨nextUri, target⟩
+            rw [hlk] at hRef; dsimp only at hRef
+            have ⟨htarget, hallT⟩ := hresRef ctx.dynamicScope.currentBaseUri refStr nextUri target hlk
+            obtain ⟨t, ht, hts, htsp, htcur, htinv⟩ := htarget ctx.dynamicScope hsc rfl
+            refine ⟨t, by rw [hcs]; exact ht, ?_⟩
+            rw [hts]
+            have hcurF : (ctx.fromResolved t).dynamicScope.currentBaseUri = nextUri := htcur
+            exact ih (ctx.fromResolved t) target htsp htinv (by rw [hcurF]; exact hallT) (by rw [hcurF]; exact hRef)
+      -- 2. $dynamicRef
+      · intro _
+        cases hdro : o.dynamicRef with
+        | none => trivial
+        | some drefStr =>
+          rw [hdro] at hDRef; dsimp only at hDRef
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hDRef
+          rcases hDRef with ⟨hNonEmpty, hAllTargets⟩
+          have ⟨htarget, hallTargets⟩ := hresDyn ctx.dynamicScope.currentBaseUri drefStr hNonEmpty
+          obtain ⟨t, ht, htMem, htsp, htinv⟩ := htarget ctx.dynamicScope hsc rfl
+          refine ⟨t, by rw [hcs]; exact ht, ?_⟩
+          have hallT := hallTargets (t.dynamicScope.currentBaseUri, t.schema) htMem
+          have hdepT := List.all_eq_true.mp hAllTargets (t.dynamicScope.currentBaseUri, t.schema) htMem
+          exact ih (ctx.fromResolved t) t.schema htsp htinv hallT hdepT
+      -- 3. Applicators (in-place + child)
+      · intro _
+        refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        · cases ho : o.allOf with
+          | none => trivial
+          | some subs =>
+            rw [ho] at hAll hallAll; intro i sub hmem
+            have hpair := List.all_eq_true.mp hAll sub hmem
+            simp only [Bool.and_eq_true] at hpair
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["allOf", toString i] sub hpair.1
+            exact ih _ sub (by rw [hs', hcs]) (by rw [hd']; exact hsc)
+              (by rw [hd']; exact checkAllSubschemasList_mem hallAll hmem) (by rw [hd']; exact hpair.2)
+        · cases ho : o.anyOf with
+          | none => trivial
+          | some subs =>
+            rw [ho] at hAny hallAny; intro i sub hmem
+            have hpair := List.all_eq_true.mp hAny sub hmem
+            simp only [Bool.and_eq_true] at hpair
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["anyOf", toString i] sub hpair.1
+            exact ih _ sub (by rw [hs', hcs]) (by rw [hd']; exact hsc)
+              (by rw [hd']; exact checkAllSubschemasList_mem hallAny hmem) (by rw [hd']; exact hpair.2)
+        · cases ho : o.oneOf with
+          | none => trivial
+          | some subs =>
+            rw [ho] at hOne hallOne; intro i sub hmem
+            have hpair := List.all_eq_true.mp hOne sub hmem
+            simp only [Bool.and_eq_true] at hpair
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["oneOf", toString i] sub hpair.1
+            exact ih _ sub (by rw [hs', hcs]) (by rw [hd']; exact hsc)
+              (by rw [hd']; exact checkAllSubschemasList_mem hallOne hmem) (by rw [hd']; exact hpair.2)
+        · cases ho : o.«not» with
+          | none => trivial
+          | some sub =>
+            rw [ho] at hNot hallNot; simp only [Bool.and_eq_true] at hNot
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["not"] sub hNot.1
+            exact ih _ sub (by rw [hs', hcs]) (by rw [hd']; exact hsc)
+              (by rw [hd']; exact hallNot) (by rw [hd']; exact hNot.2)
+        · cases ho : o.«if» with
+          | none => trivial
+          | some ifS =>
+            rw [ho] at hIte hallIf; simp only [Bool.and_eq_true] at hIte
+            rcases hIte with ⟨⟨⟨hifNoId, hifDep⟩, hth⟩, hel⟩
+            have ⟨hs1, hd1⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["if"] ifS hifNoId
+            refine ⟨ih _ ifS (by rw [hs1, hcs]) (by rw [hd1]; exact hsc) (by rw [hd1]; exact hallIf) (by rw [hd1]; exact hifDep), ?_, ?_⟩
+            · cases ht : o.«then» with
+              | none => trivial
+              | some tS =>
+                rw [ht] at hth hallThen; simp only [Bool.and_eq_true] at hth
+                have ⟨hs2, hd2⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["then"] tS hth.1
+                exact ih _ tS (by rw [hs2, hcs]) (by rw [hd2]; exact hsc) (by rw [hd2]; exact hallThen) (by rw [hd2]; exact hth.2)
+            · cases he : o.«else» with
+              | none => trivial
+              | some eS =>
+                rw [he] at hel hallElse; simp only [Bool.and_eq_true] at hel
+                have ⟨hs3, hd3⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["else"] eS hel.1
+                exact ih _ eS (by rw [hs3, hcs]) (by rw [hd3]; exact hsc) (by rw [hd3]; exact hallElse) (by rw [hd3]; exact hel.2)
+        · cases ho : o.dependentSchemas with
+          | none => trivial
+          | some deps =>
+            rw [ho] at hDep hallDep; intro p hmem
+            have hpair := List.all_eq_true.mp hDep p hmem
+            simp only [Bool.and_eq_true] at hpair
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["dependentSchemas", p.1] p.2 hpair.1
+            exact ih _ p.2 (by rw [hs', hcs]) (by rw [hd']; exact hsc)
+              (by rw [hd']; exact checkAllSubschemasAssoc_mem hallDep hmem) (by rw [hd']; exact hpair.2)
+        · cases ho : o.prefixItems with
+          | none => trivial
+          | some ps =>
+            rw [ho] at hPre hallPre; intro i sub hmem
+            have hnid := List.all_eq_true.mp hPre sub hmem
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["prefixItems", toString i] sub hnid
+            exact ⟨by simp only [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact checkAllSubschemasList_mem hallPre hmem⟩
+        · cases ho : o.items with
+          | none => trivial
+          | some sub =>
+            rw [ho] at hIt hallIt; intro i
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["items"] sub hIt
+            exact ⟨by simp [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hallIt⟩
+        · cases ho : o.contains with
+          | none => trivial
+          | some sub =>
+            rw [ho] at hCont hallCont; intro i
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["contains"] sub hCont
+            exact ⟨by simp [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hallCont⟩
+        · cases ho : o.properties with
+          | none => trivial
+          | some ps =>
+            rw [ho] at hProp hallProp; intro p hmem
+            have hnid := List.all_eq_true.mp hProp p hmem
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["properties", p.1] p.2 hnid
+            exact ⟨by simp [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact checkAllSubschemasAssoc_mem hallProp hmem⟩
+        · cases ho : o.patternProperties with
+          | none => trivial
+          | some ps =>
+            rw [ho] at hPat hallPat; intro p hmem k
+            have hnid := List.all_eq_true.mp hPat p hmem
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["patternProperties", p.1] p.2 hnid
+            exact ⟨by simp [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact checkAllSubschemasAssoc_mem hallPat hmem⟩
+        · cases ho : o.additionalProperties with
+          | none => trivial
+          | some sub =>
+            rw [ho] at hAdd hallAdd; intro k
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["additionalProperties"] sub hAdd
+            exact ⟨by simp [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hallAdd⟩
+        · cases ho : o.propertyNames with
+          | none => trivial
+          | some sub =>
+            rw [ho] at hPn hallPn
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["propertyNames"] sub hPn
+            exact ⟨by rw [hs', hcs], by rw [hd']; exact hsc, by rw [hd']; exact hallPn⟩
+      -- 4. Unevaluated child applicators
+      · intro _
+        refine ⟨?_, ?_⟩
+        · cases ho : o.unevaluatedItems with
+          | none => trivial
+          | some sub =>
+            rw [ho] at hUi hallUi; intro i
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["unevaluatedItems"] sub hUi
+            exact ⟨by simp [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hallUi⟩
+        · cases ho : o.unevaluatedProperties with
+          | none => trivial
+          | some sub =>
+            rw [ho] at hUp hallUp; intro k
+            have ⟨hs', hd'⟩ := enterSubschema_preserves_of_hasNoId reg ctx ["unevaluatedProperties"] sub hUp
+            exact ⟨by simp [EvalCtx.withInstanceLoc, hs', hcs],
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hsc,
+                   by simp only [EvalCtx.withInstanceLoc, hd']; exact hallUp⟩
+
+/--
+**Sound Multi-Resource & `$dynamicRef` Guardedness Theorem (`Guarded.of_multiResourceDyn`)**:
+Proves `Guarded reg ctx root` for arbitrary registries using both `$ref` and `$dynamicRef`
+(including Draft 2020-12 and v1 meta-schemas) whenever all registered entries pass the decidable
+`isMultiResourceDynGuarded` check and `refMap`/`dynMap` soundly over-approximate `reg.resolveRef`
+and `reg.resolveDynamicRef` under a scope invariant `ScopeInv`.
+-/
+def Guarded.of_multiResourceDyn {reg : Registry} {ctx : EvalCtx} {root : Schema}
+    {spec : Specification} {entries : List (String × Schema)}
+    (refMap : String → String → Option (String × Schema))
+    (dynMap : String → String → List (String × Schema))
+    (ScopeInv : DynamicScope → Prop)
+    (D : Nat)
+    (hcs : ctx.spec = spec)
+    (hscope0 : ScopeInv ctx.dynamicScope)
+    (hrootMem : (ctx.dynamicScope.currentBaseUri, root) ∈ entries)
+    (hmapRef : ∀ curUri refStr nextUri target,
+      refMap curUri refStr = some (nextUri, target) →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveRef scope spec.dialect refStr = some t ∧
+             t.schema = target ∧ t.spec = spec ∧
+             t.dynamicScope.currentBaseUri = nextUri ∧ ScopeInv t.dynamicScope) ∧
+      (nextUri, target) ∈ entries)
+    (hmapDyn : ∀ curUri drefStr,
+      (dynMap curUri drefStr).isEmpty = false →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveDynamicRef scope spec.dialect drefStr = some t ∧
+             (t.dynamicScope.currentBaseUri, t.schema) ∈ dynMap curUri drefStr ∧
+             t.spec = spec ∧ ScopeInv t.dynamicScope) ∧
+      ∀ p ∈ dynMap curUri drefStr, p ∈ entries)
+    (hguarded : isMultiResourceDynGuarded refMap dynMap D entries = true) :
+    Guarded reg ctx root :=
+  let hresRef : ∀ curUri refStr nextUri target,
+      refMap curUri refStr = some (nextUri, target) →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveRef scope spec.dialect refStr = some t ∧
+             t.schema = target ∧ t.spec = spec ∧
+             t.dynamicScope.currentBaseUri = nextUri ∧ ScopeInv t.dynamicScope) ∧
+      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D nextUri) target = true := by
+    intro curUri refStr nextUri target hlk
+    have ⟨ht, hmem⟩ := hmapRef curUri refStr nextUri target hlk
+    exact ⟨ht, List.all_eq_true.mp hguarded (nextUri, target) hmem⟩
+  let hresDyn : ∀ curUri drefStr,
+      (dynMap curUri drefStr).isEmpty = false →
+      (∀ scope, ScopeInv scope → scope.currentBaseUri = curUri →
+        ∃ t, reg.resolveDynamicRef scope spec.dialect drefStr = some t ∧
+             (t.dynamicScope.currentBaseUri, t.schema) ∈ dynMap curUri drefStr ∧
+             t.spec = spec ∧ ScopeInv t.dynamicScope) ∧
+      ∀ p ∈ dynMap curUri drefStr,
+        checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D p.1) p.2 = true := by
+    intro curUri drefStr hne
+    have ⟨ht, hmem⟩ := hmapDyn curUri drefStr hne
+    exact ⟨ht, fun p hp => List.all_eq_true.mp hguarded p (hmem p hp)⟩
+  let G : GuardedInvariant reg D := {
+    inv := fun c s =>
+      c.spec = spec ∧
+      ScopeInv c.dynamicScope ∧
+      checkAllSubschemas (checkMultiDynInPlaceDepth refMap dynMap D c.dynamicScope.currentBaseUri) s = true
+    closed := fun c s ⟨hc1, hc2, hc3⟩ =>
+      checkMultiDynInPlaceDepth_sound hresRef hresDyn D c s hc1 hc2 hc3 (checkAllSubschemas_top hc3)
+  }
+  Guarded.of_invariant G ⟨hcs, hscope0, List.all_eq_true.mp hguarded (ctx.dynamicScope.currentBaseUri, root) hrootMem⟩
+
 end Jsonschema.Spec
 
 end

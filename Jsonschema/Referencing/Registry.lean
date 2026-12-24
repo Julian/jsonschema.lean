@@ -187,20 +187,12 @@ def withResources (reg : Registry) (items : List (String × Specification × Val
   let pass1 := items.foldl (fun r (u, sp, v) => r.withResource u sp v) reg
   items.foldl (fun r (u, sp, v) => r.withResource u sp v) pass1
 
-/-- Default registry pre-loaded with official Draft 2020-12 and v1 meta-schemas. -/
+/-- Default registry pre-loaded with official Draft 2020-12 and v1 meta-schemas
+(directly from kernel-transparent typed ASTs — zero JSON parsing overhead at startup). -/
 def withStandardMetaschemas (reg : Registry := empty) : Registry :=
-  let parsed := Metaschemas.allRaw.filterMap fun (uri, rawStr) =>
-    match Value.parse rawStr with
-    | .ok v =>
-      let sp :=
-        if uri.startsWith "https://json-schema.org/v1" then Specification.v1
-        else Specification.draft202012
-      some (uri, sp, v)
-    | .error _ => none
-  reg.withResources parsed
+  ⟨Metaschemas.standardResources.foldl (fun m (u, r) => m.insert u r) reg.resources⟩
 
-/-- Cached zero-argument CAF registry pre-loaded with official Draft 2020-12 and v1 meta-schemas.
-Parsed once per process instead of re-parsing 15 KB of metaschema JSON on every call. -/
+/-- Cached zero-argument CAF registry pre-loaded with official Draft 2020-12 and v1 meta-schemas. -/
 def standardMetaschemas : Registry :=
   withStandardMetaschemas empty
 

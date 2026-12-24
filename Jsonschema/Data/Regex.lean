@@ -257,16 +257,18 @@ def hexVal (c : Char) : Option Nat :=
   else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
   else none
 
-def parseHexFixed (n : Nat) : ParseM Nat := do
-  let mut acc := 0
-  for _ in [:n] do
+def parseHexFixedAux : Nat → Nat → ParseM Nat
+  | 0, acc => return acc
+  | n + 1, acc => do
     match ← takeChar with
     | some c =>
       match hexVal c with
-      | some v => acc := acc * 16 + v
+      | some v => parseHexFixedAux n (acc * 16 + v)
       | none => throw s!"invalid hex escape character '{c}'"
     | none => throw "unexpected end of pattern in hex escape"
-  return acc
+
+def parseHexFixed (n : Nat) : ParseM Nat :=
+  parseHexFixedAux n 0
 
 def parseBracedHex (fuel : Nat) (acc : Nat) (gotAny : Bool) : ParseM Nat := do
   match fuel with
@@ -709,7 +711,8 @@ def patIsZeroState : Pattern → Bool
   | .empty => true
   | .group _ body => patIsZeroState body
   | .seq ps => ps.all patIsZeroState
-  | .repeat body _ _ _ => patIsZeroState body
+  | .repeat body min max _ =>
+    (match max with | none => true | some m => min ≤ m) && patIsZeroState body
   | _ => false
 
 /-- Estimate NFA state count, returning `none` if the pattern uses backreferences/lookarounds
@@ -791,26 +794,26 @@ def compilePatToNfa (p : Pattern) (next : Nat) : NfaBuildM Nat :=
     let b ← compilePatToNfa rhs next
     emitInstr (.split a b)
   | .repeat body min max _ =>
-    if patIsZeroState body then
-      return next
-    else
-      match max with
-      | none =>
-        if min == 0 then do
-          let loopId ← emitInstr (.jump next)
-          let bStart ← compilePatToNfa body loopId
-          modify fun arr => arr.set! loopId (.split bStart next)
-          return loopId
-        else do
-          let splitId ← emitInstr (.jump next)
-          let bStart ← compilePatToNfa body splitId
-          modify fun arr => arr.set! splitId (.split bStart next)
-          compileRepeatFixed body (min - 1) bStart
-      | some m =>
-        if min > m then emitInstr (.charClass (compileCharClass false []) next)
-        else do
-          let optEntry ← compileRepeatOpt body next (m - min) next
-          compileRepeatFixed body min optEntry
+    match max with
+    | some m =>
+      if min > m then emitInstr (.charClass (compileCharClass false []) next)
+      else if patIsZeroState body then return next
+      else do
+        let optEntry ← compileRepeatOpt body next (m - min) next
+        compileRepeatFixed body min optEntry
+    | none =>
+      if patIsZeroState body then
+        return next
+      else if min == 0 then do
+        let loopId ← emitInstr (.jump next)
+        let bStart ← compilePatToNfa body loopId
+        modify fun arr => arr.set! loopId (.split bStart next)
+        return loopId
+      else do
+        let splitId ← emitInstr (.jump next)
+        let bStart ← compilePatToNfa body splitId
+        modify fun arr => arr.set! splitId (.split bStart next)
+        compileRepeatFixed body (min - 1) bStart
   | .backref _ | .lookahead _ _ | .lookbehind _ _ => return next
 termination_by (sizeOf p, 0)
 decreasing_by

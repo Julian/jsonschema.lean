@@ -704,6 +704,44 @@ def main (args : List String) : IO UInt32 := do
     totalFailed := totalFailed + 1
     IO.println "    FAIL: regex adversarial regression failed"
 
+  -- 7. Kernel-transparent `Registry.standardMetaschemas` vs verbatim `Metaschemas.allRaw` consistency
+  let mut metaschemasOk := true
+  for (uri, rawStr) in Metaschemas.allRaw do
+    let spec :=
+      if uri.startsWith "https://json-schema.org/v1" then Specification.v1
+      else Specification.draft202012
+    match Value.parse rawStr with
+    | .error err =>
+      metaschemasOk := false
+      IO.println s!"    FAIL: Metaschemas.allRaw parse error for {uri}: {err}"
+    | .ok parsedVal =>
+      match Resource.crawl uri spec parsedVal, Registry.standardMetaschemas.resources.get? uri with
+      | some (parsed, embedded), some pre =>
+        let anchorsMatch :=
+          pre.anchors.size == parsed.anchors.size &&
+          parsed.anchors.toList.all fun (k, pt) =>
+            match pre.anchors.get? k with
+            | some t => t.pointer == pt.pointer && t.raw.eqvB pt.raw
+            | none => false
+        let dynAnchorsMatch :=
+          pre.dynamicAnchors.size == parsed.dynamicAnchors.size &&
+          parsed.dynamicAnchors.toList.all fun (k, pt) =>
+            match pre.dynamicAnchors.get? k with
+            | some t => t.pointer == pt.pointer && t.raw.eqvB pt.raw
+            | none => false
+        if !(embedded.isEmpty && pre.contents.eqvB parsed.contents &&
+             pre.baseUri == parsed.baseUri && pre.spec == parsed.spec &&
+             anchorsMatch && dynAnchorsMatch) then
+          metaschemasOk := false
+          IO.println s!"    FAIL: standardMetaschemas mismatch vs Metaschemas.allRaw for {uri}"
+      | _, _ =>
+        metaschemasOk := false
+        IO.println s!"    FAIL: missing crawled/pre-built metaschema resource for {uri}"
+  if metaschemasOk then
+    totalNegativePassed := totalNegativePassed + 1
+  else
+    totalFailed := totalFailed + 1
+
   IO.println "=== JSON Schema Test Suite Results ==="
   for (name, st) in suites do
     totalPassed := totalPassed + st.passed
