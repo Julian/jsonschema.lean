@@ -13,7 +13,7 @@ and `Plausible.Shrinkable` instances for `Jsonschema`'s core data and schema-fie
 - `Decimal` & `PosDecimal` (integers, small-scale decimals, and wide-scale decimals up to scale 25)
 - `SimpleType` & `TypeConstraint`
 - `UniqueStrings` & `RegexPattern` (valid pre-compiled ECMA-262 regular expressions)
-- `JsonPointer`, `Uri`, `UriRef`, and dialect-specific `$id` / `$anchor` / `$schema` / `$dynamicRef`
+- `JsonPointer`, `Url.RFC3986.Reference`, `UriRef`, and dialect-specific `$id` / `$anchor` / `$schema` / `$dynamicRef`
   wrappers (`Draft202012Id`, `Draft202012Anchor`, `V1Id`, `V1SchemaUri`, `V1Anchor`, `V1DynamicRef`)
 - `Value` (recursive depth-bounded well-formed JSON values, wide `≥ 8`-key objects, plus
   `genValueWithDupKeys` and deep structural `Shrinkable Value`)
@@ -328,7 +328,7 @@ instance instShrinkableRegexPattern : Shrinkable RegexPattern where
         else none
       base ++ simple
 
-/-! ### 4. `JsonPointer`, `Uri`, `UriRef` & Dialect Identifier Wrappers -/
+/-! ### 4. `JsonPointer`, `Url.RFC3986.Reference`, `UriRef` & Dialect Identifier Wrappers -/
 
 instance instArbitraryJsonPointer : Arbitrary JsonPointer where
   arbitrary := do
@@ -366,12 +366,12 @@ instance instArbitraryUriRef : Arbitrary UriRef where
 instance instShrinkableUriRef : Shrinkable UriRef where
   shrink u := (Shrinkable.shrink u.raw).map UriRef.mk
 
-instance instArbitraryUri : Arbitrary Uri where
+instance instArbitraryRfc3986Reference : Arbitrary Url.RFC3986.Reference where
   arbitrary := do
     let u : UriRef ← Arbitrary.arbitrary
-    return u.toUri
+    return u.toReference
 
-instance instShrinkableUri : Shrinkable Uri where
+instance instShrinkableRfc3986Reference : Shrinkable Url.RFC3986.Reference where
   shrink u :=
     let dropFrag := match u.fragment with | some _ => [{ u with fragment := none }] | none => []
     let dropQuery := match u.query with | some _ => [{ u with query := none }] | none => []

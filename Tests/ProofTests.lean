@@ -17,7 +17,7 @@ at compile time that:
    `1 == 1.00`, JSON object key-order permutation).
 4. `#guard_msgs` pins compile-time error diagnostics for `schema%`, `draft202012%`, and `v1%` DSL
    literals as well as `#print axioms` output on headline theorems, and a compile-time `Lean.collectAxioms`
-   environment audit verifies **100%** of declarations across all `Jsonschema.*` modules and
+   environment audit verifies **100%** of declarations across all `Jsonschema.*` and `Url.*` modules and
    `ProofTests` use ONLY standard Lean 4 axioms (`propext`, `Classical.choice`, `Quot.sound`) with
    zero custom axioms, `sorryAx`, `unsafe`, `@[extern]`, or `@[implemented_by]` escapes.
 -/
@@ -1535,7 +1535,7 @@ info: 'Jsonschema.Regex.test_nfa_iff_regexMatches' depends on axioms: [propext, 
 #print axioms Jsonschema.Regex.test_nfa_iff_regexMatches
 
 -- Exhaustive compile-time environment audit: inspects EVERY declaration across ALL `Jsonschema.*`
--- modules AND `ProofTests` itself using `Lean.CollectAxioms.collect`, verifying:
+-- and `Url.*` modules AND `ProofTests` itself using `Lean.CollectAxioms.collect`, verifying:
 --   1. Only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`) are ever used.
 --   2. Zero custom axioms are declared.
 --   3. Zero `unsafe`, `@[extern]`, or `@[implemented_by]` declarations exist (outside Lean's
@@ -1569,7 +1569,7 @@ run_cmd do
   for i in [:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[i]!
     if modName == `Jsonschema || (`Jsonschema).isPrefixOf modName ||
-       modName == `Uri || (`Uri).isPrefixOf modName then
+       modName == `Url || (`Url).isPrefixOf modName then
       auditedMods := auditedMods + 1
       for declName in env.header.moduleData[i]!.constNames do
         if let some cinfo := env.find? declName then
@@ -1610,7 +1610,7 @@ run_cmd do
       let extra := axs.filter (!allowed.contains ·)
       if !extra.isEmpty then
         failures := failures.push s!"{declName} uses non-standard axioms: {extra.toList}"
-  if auditedMods < 34 || auditedDecls < 6000 then
+  if auditedMods < 45 || auditedDecls < 6000 then
     throwError m!"whole-library audit covered unexpectedly few targets: {auditedMods} modules, {auditedDecls} declarations"
   if !failures.isEmpty then
     throwError m!"whole-library audit failed with {failures.size} issue(s):\n{"\n".intercalate (failures[:25].toArray.toList)}"

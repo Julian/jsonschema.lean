@@ -767,7 +767,7 @@ private theorem enterSubschema_withInstanceLoc (ctx : EvalCtx) (reg : Registry)
     | none => rfl
     | some idStr =>
       dsimp only
-      by_cases h : (!(Uri.stripFragment idStr).isEmpty) = true
+      by_cases h : (!(Url.RFC3986.stripFragment idStr).isEmpty) = true
       · simp only [h, ↓reduceIte]
       · simp only [h, Bool.false_eq_true, ↓reduceIte]
 
@@ -1846,7 +1846,7 @@ theorem registryNoSpoofedUnknown_empty : RegistryNoSpoofedUnknown Registry.empty
       simp only [findOutermostDynamicAnchor_empty] at h; cases h
     | draft202012 =>
       dsimp only at h
-      cases hfr : (Uri.splitFragment (Uri.resolve scope.currentBaseUri drefStr)).2 with
+      cases hfr : (Url.RFC3986.splitFragment (Url.RFC3986.resolve scope.currentBaseUri drefStr)).2 with
       | none =>
         rw [hfr] at h; dsimp only at h; rw [resolveRef_empty] at h; cases h
       | some frag =>
@@ -7173,7 +7173,7 @@ private theorem enterSubschema_spec_of_nds_fa (reg : Registry) (c : EvalCtx) (o 
     | none => rfl
     | some idStr =>
       dsimp only
-      by_cases hemp : (Uri.stripFragment idStr).isEmpty = true
+      by_cases hemp : (Url.RFC3986.stripFragment idStr).isEmpty = true
       · simp [hemp]
       · simp [hemp, hscNone, Registry.resolveSpecification]
 

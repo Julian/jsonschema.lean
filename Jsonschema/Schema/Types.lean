@@ -3,7 +3,7 @@ module
 public import Jsonschema.Data.Decimal
 public import Jsonschema.Data.Value
 public import Jsonschema.Data.Pointer
-public import Jsonschema.Data.Uri
+public import Url.RFC3986
 public import Jsonschema.Data.Regex
 public import Jsonschema.Schema
 
@@ -461,7 +461,7 @@ namespace UriRef
 
 instance : ToString UriRef := ⟨fun u => u.raw⟩
 
-def toUri (u : UriRef) : Uri := Uri.parse u.raw
+def toReference (u : UriRef) : Url.RFC3986.Reference := Url.RFC3986.parse u.raw
 
 def toValue (u : UriRef) : Value := .str u.raw
 

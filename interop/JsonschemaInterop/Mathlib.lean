@@ -26,7 +26,7 @@ public import Mathlib.Tactic.Linarith
 /-!
 # Mathlib Interoperability Bridge for `Jsonschema`
 
-Connects the zero-dependency `Jsonschema` library to Mathlib's standard algebraic, order-theoretic,
+Connects the pure Lean 4 `Jsonschema` library to Mathlib's standard algebraic, order-theoretic,
 cardinality, and arithmetic abstractions:
 
 1. **Order Theory & `OrderEmbedding`s**:

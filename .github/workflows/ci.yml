@@ -6,8 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -18,119 +17,33 @@ jobs:
     name: Build, Proofs, Axiom Audit, Test Suite & Benchmarks
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Verify root, uri, and interop toolchains match
+      - name: Verify root and interop toolchains match
         run: |
           set -euo pipefail
-          for tc in uri/lean-toolchain interop/lean-toolchain; do
-            if ! cmp -s lean-toolchain "$tc"; then
-              echo "ERROR: lean-toolchain and $tc differ!"
-              diff -u lean-toolchain "$tc" || true
-              exit 1
-            fi
-          done
-
-      - name: Scan all Lean sources for forbidden constructs (sorry/admit/native_decide/axiom/unsafe/extern)
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import pathlib, re, sys
-          excluded_parts = {".lake", ".git", "JSON-Schema-Test-Suite", "referencing-suite"}
-          files = sorted(
-              p for p in pathlib.Path(".").rglob("*.lean")
-              if not (excluded_parts & set(p.parts))
-          )
-          def strip_lean(s):
-              out, i, n, depth = [], 0, len(s), 0
-              while i < n:
-                  if depth > 0:
-                      if s[i:i+2] == "/-": depth += 1; i += 2
-                      elif s[i:i+2] == "-/": depth -= 1; i += 2
-                      else:
-                          if s[i] == "\n": out.append("\n")
-                          i += 1
-                  elif s[i:i+2] == "/-":
-                      depth = 1; i += 2
-                  elif s[i:i+2] == "--":
-                      while i < n and s[i] != "\n": i += 1
-                  elif s[i] == "r" and (i == 0 or not (s[i-1].isalnum() or s[i-1] == "_")) and i + 1 < n and s[i+1] == "#":
-                      j = i + 1
-                      while j < n and s[j] == "#": j += 1
-                      if j < n and s[j] == "\"":
-                          hashes = j - (i + 1)
-                          closing = "\"" + ("#" * hashes)
-                          k = s.find(closing, j + 1)
-                          if k == -1:
-                              out.append("\n" * s[i:].count("\n")); i = n
-                          else:
-                              out.append("\n" * s[i:k+len(closing)].count("\n"))
-                              i = k + len(closing)
-                      else:
-                          out.append(s[i]); i += 1
-                  elif s[i] == "'":
-                      # Handle Lean character literals ('c', '\'', '\"', '\xNN', '\uNNNN')
-                      # without consuming identifier primes like x' or h'
-                      if i + 2 < n and s[i+1] != "\\" and s[i+1] != "'" and s[i+1] != "\n" and s[i+2] == "'":
-                          i += 3
-                      elif i + 3 < n and s[i+1] == "\\":
-                          j = i + 2
-                          if j < n and s[j] in ("x", "u"):
-                              j += 1
-                              while j < n and s[j] in "0123456789abcdefABCDEF": j += 1
-                          else:
-                              j += 1
-                          if j < n and s[j] == "'":
-                              i = j + 1
-                          else:
-                              out.append(s[i]); i += 1
-                      else:
-                          out.append(s[i]); i += 1
-                  elif s[i] == "\"":
-                      i += 1
-                      while i < n and s[i] != "\"":
-                          if s[i] == "\\" and i + 1 < n:
-                              if s[i+1] == "\n": out.append("\n")
-                              i += 2
-                          else:
-                              if s[i] == "\n": out.append("\n")
-                              i += 1
-                      i += 1
-                  else:
-                      out.append(s[i]); i += 1
-              return "".join(out)
-          pat = re.compile(
-              r"\b(sorry|admit|sorryAx|native_decide|bv_decide|ofReduceBool|trustCompiler|unsafe|axiom|implemented_by|extern)\b"
-          )
-          bad = []
-          for f in files:
-              cleaned = strip_lean(f.read_text())
-              for ln, line in enumerate(cleaned.splitlines(), 1):
-                  m = pat.search(line)
-                  if m:
-                      bad.append(f"{f}:{ln}: forbidden construct {m.group(0)!r}")
-          if bad:
-              print("\n".join(bad))
-              sys.exit(1)
-          print(f"OK: scanned {len(files)} Lean files, 0 forbidden constructs.")
-          PY
+          if ! cmp -s lean-toolchain interop/lean-toolchain; then
+            echo "ERROR: lean-toolchain and interop/lean-toolchain differ!"
+            diff -u lean-toolchain interop/lean-toolchain || true
+            exit 1
+          fi
 
       - name: Install Lean 4 toolchain
-        uses: leanprover/lean-action@v1
+        uses: leanprover/lean-action@v1.8.0
         with:
           auto-config: false
           build: false
           test: false
           lint: false
-
-      - name: Build and test standalone uri package
-        run: |
-          set -euo pipefail
-          (cd uri && lake build --wfail && lake test)
 
       - name: Build library, proof tests (with whole-library axiom audit), suite runner, and benchmarks
         run: |
@@ -140,11 +53,12 @@ jobs:
       - name: Replay compiled proofs with leanchecker
         run: |
           set -euo pipefail
-          lake env leanexport Jsonschema > /tmp/jsonschema.ndjson
-          lake env leanchecker --from-export /tmp/jsonschema.ndjson
-          lake env leanexport ProofTests > /tmp/prooftests.ndjson
-          lake env leanchecker --from-export /tmp/prooftests.ndjson
-          rm -f /tmp/jsonschema.ndjson /tmp/prooftests.ndjson
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          lake env leanexport Jsonschema > "$tmpdir/jsonschema.ndjson"
+          lake env leanchecker --from-export "$tmpdir/jsonschema.ndjson"
+          lake env leanexport ProofTests > "$tmpdir/prooftests.ndjson"
+          lake env leanchecker --from-export "$tmpdir/prooftests.ndjson"
 
       - name: Check examples compile cleanly
         run: |
@@ -168,15 +82,20 @@ jobs:
     name: Build, Lint, Fuzz & Audit Mathlib + Cslib + Plausible Interop Bridge
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
         working-directory: interop
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Lean 4 toolchain (interop)
-        uses: leanprover/lean-action@v1
+        uses: leanprover/lean-action@v1.8.0
         with:
           lake-package-directory: interop
           auto-config: false
@@ -197,11 +116,12 @@ jobs:
       - name: Replay interop proofs with leanchecker
         run: |
           set -euo pipefail
-          lake env leanexport JsonschemaInterop > /tmp/jsonschema_interop.ndjson
-          lake env leanchecker --from-export /tmp/jsonschema_interop.ndjson
-          lake env leanexport InteropTests > /tmp/interop_tests.ndjson
-          lake env leanchecker --from-export /tmp/interop_tests.ndjson
-          rm -f /tmp/jsonschema_interop.ndjson /tmp/interop_tests.ndjson
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          lake env leanexport JsonschemaInterop > "$tmpdir/jsonschema_interop.ndjson"
+          lake env leanchecker --from-export "$tmpdir/jsonschema_interop.ndjson"
+          lake env leanexport InteropTests > "$tmpdir/interop_tests.ndjson"
+          lake env leanchecker --from-export "$tmpdir/interop_tests.ndjson"
 
       - name: Run Batteries + Mathlib linters on JsonschemaInterop
         run: |
@@ -214,3 +134,54 @@ jobs:
           set -euo pipefail
           lake check-test
           lake test
+
+  prek:
+    name: pre-commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run pre-commit hooks
+        uses: j178/prek-action@v3.1.3
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@v0.10.0
+        with:
+          version: "1.34.0"
+          advanced-security: false
+          annotations: true
+          persona: pedantic
+          strict-collection: true
+
+  actions-lock:
+    name: actions-lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify actions lockfile
+        uses: github/gh-actions-lock@verify/v0.5.1

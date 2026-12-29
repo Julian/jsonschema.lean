@@ -848,7 +848,7 @@ def ctxWithEmbeddedId (ctx : EvalCtx) (o : SchemaObj) : EvalCtx :=
   match o.id with
   | none => ctx
   | some idStr =>
-    let newBase := Uri.stripFragment (Uri.resolve ctx.baseUri idStr)
+    let newBase := Url.RFC3986.stripFragment (Url.RFC3986.resolve ctx.baseUri idStr)
     { ctx with baseUri := newBase, dynamicScope := ctx.dynamicScope.push newBase ctx.spec }
 
 /-- Flatten `$ref`, `$dynamicRef`, and `allOf` subschemas into `MergedConstraints`, propagating
@@ -1787,7 +1787,7 @@ def validatorFromCoreSchema (s : Schema) (spec : Specification := Specification.
         dynamicScope := scope }
     { registry := reg', rootResource := rootRes, rootCtx := ctx }
   | none =>
-    let cleanUri := Uri.stripFragment rootUri
+    let cleanUri := Url.RFC3986.stripFragment rootUri
     let rootRes : Resource :=
       { baseUri := cleanUri, spec := spec, contents := raw, schema := s,
         anchors := {}, dynamicAnchors := {} }

@@ -166,7 +166,7 @@ private theorem enterSubschema_preserves_agree (reg1 reg2 : Registry) {c1 c2 : E
     | none => exact ⟨hloc, hbase, by simp [hptr], hvoc, hcur⟩
     | some idStr =>
       dsimp only
-      by_cases hemp : (Uri.stripFragment idStr).isEmpty = true
+      by_cases hemp : (Url.RFC3986.stripFragment idStr).isEmpty = true
       · simp only [hemp, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         exact ⟨hloc, hbase, by simp [hptr], hvoc, hcur⟩
       · simp only [hid] at hid_sc
@@ -702,20 +702,20 @@ inductive ResourceDialectAgree : Option Resource → Option Resource → Prop
 
 private theorem resolveRefGeneral_some_frag_ne_empty (reg : Registry) (sc : DynamicScope)
     (d : Dialect) (refStr targetBase frag : String) (r : Resource)
-    (hsp : Uri.splitFragment (Uri.resolve sc.currentBaseUri refStr) = (targetBase, some frag))
+    (hsp : Url.RFC3986.splitFragment (Url.RFC3986.resolve sc.currentBaseUri refStr) = (targetBase, some frag))
     (hg : reg.resources.get? targetBase = some r)
     (hemp : frag ≠ "") :
     Registry.resolveRefGeneral reg sc d refStr =
-      if frag.startsWith "/" || (Uri.percentDecode frag).startsWith "/" then
+      if frag.startsWith "/" || (Url.percentDecode frag).startsWith "/" then
         match JsonPointer.fromUriFragment frag with
         | .ok ptr => reg.walkPointer r ptr sc
         | .error _ => none
       else
-        (match r.anchors.get? (Uri.percentDecode frag) with
+        (match r.anchors.get? (Url.percentDecode frag) with
         | some t => some t
         | none =>
           match r.spec.dialect with
-          | .draft202012 => r.dynamicAnchors.get? (Uri.percentDecode frag)
+          | .draft202012 => r.dynamicAnchors.get? (Url.percentDecode frag)
           | .v1 => none).map fun (t : AnchorTarget) => {
             schema := t.schema, raw := t.raw, baseUri := r.baseUri, pointer := t.pointer,
             spec := r.spec, dynamicScope := sc.push r.baseUri r.spec
@@ -736,9 +736,9 @@ private theorem refTargetsAgree_resolveRefGeneral_of_multi
     (hcur : sc1.currentBaseUri = sc2.currentBaseUri) :
     RefTargetsAgree (Registry.resolveRefGeneral reg1 sc1 d1 refStr)
                     (Registry.resolveRefGeneral reg2 sc2 d2 refStr) := by
-  cases hsp : Uri.splitFragment (Uri.resolve sc2.currentBaseUri refStr) with
+  cases hsp : Url.RFC3986.splitFragment (Url.RFC3986.resolve sc2.currentBaseUri refStr) with
   | mk targetBase frag? =>
-    have hsp1 : Uri.splitFragment (Uri.resolve sc1.currentBaseUri refStr) = (targetBase, frag?) := by
+    have hsp1 : Url.RFC3986.splitFragment (Url.RFC3986.resolve sc1.currentBaseUri refStr) = (targetBase, frag?) := by
       rw [hcur, hsp]
     have hr := hres targetBase
     cases hg1 : reg1.resources.get? targetBase with
@@ -773,7 +773,7 @@ private theorem refTargetsAgree_resolveRefGeneral_of_multi
                 (by rw [DynamicScope.currentBaseUri_push, DynamicScope.currentBaseUri_push, hb]) hndr hnds
             · rw [resolveRefGeneral_some_frag_ne_empty reg1 sc1 d1 refStr targetBase frag r1 hsp1 hg1 hemp,
                   resolveRefGeneral_some_frag_ne_empty reg2 sc2 d2 refStr targetBase frag r2 hsp hg2 hemp]
-              by_cases hst : (frag.startsWith "/" || (Uri.percentDecode frag).startsWith "/") = true
+              by_cases hst : (frag.startsWith "/" || (Url.percentDecode frag).startsWith "/") = true
               · simp only [hst, ↓reduceIte]
                 cases JsonPointer.fromUriFragment frag with
                 | error _ => exact RefTargetsAgree.none
@@ -781,20 +781,20 @@ private theorem refTargetsAgree_resolveRefGeneral_of_multi
                   exact walkPointer_primitive_agree reg1 reg2 r1 r2 r1.contents hprim rfl hc.symm hb hv ptr sc1 sc2
               · simp only [hst, Bool.false_eq_true, ↓reduceIte]
                 rw [← hanc]
-                cases hga : r1.anchors.get? (Uri.percentDecode frag) with
+                cases hga : r1.anchors.get? (Url.percentDecode frag) with
                 | some atarg =>
                   dsimp only [Option.map]
-                  have ⟨hndA, hnsA⟩ := hancSafe (Uri.percentDecode frag) atarg hga
+                  have ⟨hndA, hnsA⟩ := hancSafe (Url.percentDecode frag) atarg hga
                   exact RefTargetsAgree.some _ _ rfl hb rfl hv
                     (by rw [DynamicScope.currentBaseUri_push, DynamicScope.currentBaseUri_push, hb]) hndA hnsA
                 | none =>
                   dsimp only
                   have h1 : (match r1.spec.dialect with
-                      | .draft202012 => r1.dynamicAnchors.get? (Uri.percentDecode frag)
+                      | .draft202012 => r1.dynamicAnchors.get? (Url.percentDecode frag)
                       | .v1 => none) = none := by
                     rw [hd1]; cases r1.spec.dialect <;> simp [Std.HashMap.get?_eq_getElem?]
                   have h2 : (match r2.spec.dialect with
-                      | .draft202012 => r2.dynamicAnchors.get? (Uri.percentDecode frag)
+                      | .draft202012 => r2.dynamicAnchors.get? (Url.percentDecode frag)
                       | .v1 => none) = none := by
                     rw [hd2]; cases r2.spec.dialect <;> simp [Std.HashMap.get?_eq_getElem?]
                   rw [h1, h2]

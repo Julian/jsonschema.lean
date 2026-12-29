@@ -1674,7 +1674,7 @@ def multiRefLookup (entries : List (String × Schema)) (curUri refStr : String) 
         | none => none
       | _ => none
     | none =>
-      let (targetBase, frag?) := Uri.splitFragment (Uri.resolve curUri refStr)
+      let (targetBase, frag?) := Url.RFC3986.splitFragment (Url.RFC3986.resolve curUri refStr)
       match frag? with
       | none | some "" => (entries.lookup targetBase).map fun s => (targetBase, s)
       | some _ => none
@@ -1826,7 +1826,7 @@ def Guarded.of_multiRegistry (spec : Specification) (entries : List (String × S
                 · simp [hnoId] at hlk
       | none =>
         rw [hdef] at hlk; dsimp only at hlk
-        cases hsp : Uri.splitFragment (Uri.resolve curUri refStr) with
+        cases hsp : Url.RFC3986.splitFragment (Url.RFC3986.resolve curUri refStr) with
         | mk targetBase frag? =>
           rw [hsp] at hlk; dsimp only at hlk
           have hfrag : (frag? = none ∨ frag? = some "") ∧

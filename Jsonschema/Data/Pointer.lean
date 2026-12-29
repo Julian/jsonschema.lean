@@ -1,7 +1,7 @@
 module
 
 public import Jsonschema.Data.Value
-public import Jsonschema.Data.Uri
+public import Url.Percent
 
 @[expose] public section
 
@@ -90,7 +90,7 @@ instance : ToString JsonPointer := ⟨toString⟩
 
 /-- Format a JSON Pointer as an RFC 6901 §6 URI fragment identifier (`"#"` or `"#/a/%5Eb"`). -/
 def toUriFragment (p : JsonPointer) : String :=
-  "#" ++ Uri.percentEncodeFragment p.toString
+  "#" ++ Url.percentEncodeFragment p.toString
 
 /-- Split a character list on `'/'`, always producing at least one token list. -/
 def splitSlashChars : List Char → List (List Char)
@@ -203,7 +203,7 @@ theorem toString_injective {p1 p2 : JsonPointer} (h : p1.toString = p2.toString)
 
 /-- Parse a URI fragment (WITHOUT leading `'#'`) as an RFC 6901 §6 JSON Pointer. -/
 def fromUriFragment (frag : String) : Except String JsonPointer :=
-  parse (Uri.percentDecode frag)
+  parse (Url.percentDecode frag)
 
 /-- Parse a non-negative array index per RFC 6901 §4 (no leading zeros except `"0"`). -/
 def parseArrayIndex (tok : String) : Option Nat :=

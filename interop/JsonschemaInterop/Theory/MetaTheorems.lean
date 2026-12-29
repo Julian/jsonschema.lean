@@ -574,7 +574,7 @@ theorem resolveRef_d2020_cross_root (refStr targetUri : String) {targetRes : Res
     (hcur : scope.currentBaseUri = draft202012MetaUri)
     (hget : Registry.standardMetaschemas.resources.get? targetUri = some targetRes)
     (hnoHash : (refStr == "#") = false) (hnoDef : Registry.parseSimpleDefRef refStr = none)
-    (hsplit : Uri.splitFragment (Uri.resolve draft202012MetaUri refStr) = (targetUri, none))
+    (hsplit : Url.RFC3986.splitFragment (Url.RFC3986.resolve draft202012MetaUri refStr) = (targetUri, none))
     (hbase : targetRes.baseUri = targetUri) (hspec : targetRes.spec = Specification.draft202012)
     (hsch : targetRes.schema = targetCore) :
     ∃ t, Registry.standardMetaschemas.resolveRef scope .draft202012 refStr = some t ∧
@@ -712,7 +712,7 @@ theorem resolveRef_d2020_walkDef {reg : Registry} (refStr targetUri frag defName
     (hget : reg.resources.get? targetUri = some targetRes)
     (hnoHash : (refStr == "#") = false)
     (hnoDef : Registry.parseSimpleDefRef refStr = none)
-    (hsplit : Uri.splitFragment (Uri.resolve draft202012MetaUri refStr) = (targetUri, some frag))
+    (hsplit : Url.RFC3986.splitFragment (Url.RFC3986.resolve draft202012MetaUri refStr) = (targetUri, some frag))
     (hstarts : frag.startsWith "/" = true)
     (hptr : JsonPointer.fromUriFragment frag = .ok ⟨["$defs", defName]⟩)
     (hbase : targetRes.baseUri = targetUri)
@@ -942,7 +942,7 @@ def draft202012MetaGuardedInvariant :
         exact List.mem_cons_self⟩
       dsimp only [ScopeInv] at hsc
       have hcurLookup : ∃ initRes,
-          Uri.splitFragment (Uri.resolve curUri "#meta") = (curUri, some "meta") ∧
+          Url.RFC3986.splitFragment (Url.RFC3986.resolve curUri "#meta") = (curUri, some "meta") ∧
           Registry.standardMetaschemas.resources.get? curUri = some initRes ∧
           initRes.dynamicAnchors.contains "meta" = true := by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at huriIn
@@ -967,8 +967,8 @@ def draft202012MetaGuardedInvariant :
           exact findOutermost_cons_some (f := ⟨draft202012MetaUri, Specification.draft202012⟩)
             stdMeta_get?_schema (mkDraft202012MetaResource_dynAnchor_meta _ _)
         unfold Registry.resolveDynamicRef
-        have hpd : Uri.percentDecode "meta" = "meta" := by decide
-        have hpn : Uri.isPlainNameFragment "meta" = true := by decide
+        have hpd : Url.percentDecode "meta" = "meta" := by decide
+        have hpn : Url.RFC3986.isPlainNameFragment "meta" = true := by decide
         simp only [hcb, hsp, hpd, hpn, hgetInit, hcont, ↓reduceIte, hframes, hfind]
         refine ⟨_, rfl, ?_, rfl, ?_⟩
         · simp only [draft202012SchemaResource, mkDraft202012MetaResource,

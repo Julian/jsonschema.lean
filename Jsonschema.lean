@@ -2,7 +2,7 @@ module
 
 public import Jsonschema.Data.Decimal
 public import Jsonschema.Data.Value
-public import Jsonschema.Data.Uri
+public import Url.RFC3986
 public import Jsonschema.Data.Pointer
 public import Jsonschema.Data.Unicode
 public import Jsonschema.Data.Regex
@@ -37,8 +37,8 @@ public import Jsonschema.Macro
 /-!
 # `Jsonschema` — Verified Pure Lean 4 JSON Schema Validator (Draft 2020-12 & v1)
 
-Root umbrella module re-exporting the zero-dependency runtime validator and verified compiler:
-- Core data representations & verified Thompson NFA regex engine (`Decimal`, `Value`, `Uri`, `JsonPointer`, `Unicode`, `Regex`, `RegexProofs`)
+Root umbrella module re-exporting the pure Lean 4 runtime validator and verified compiler:
+- Core data representations & verified Thompson NFA regex engine (`Decimal`, `Value`, `Url.RFC3986`, `JsonPointer`, `Unicode`, `Regex`, `RegexProofs`)
 - Dialect-specific typed ASTs (`Draft202012.Schema`, `V1.Schema`, `DialectSchema`)
 - Referencing & official meta-schema registry (`Resource`, `Registry`, `Metaschemas`)
 - Declarative specification, structural invariants & guarded termination (`Spec.Annotations`, `Spec.Semantics`, `Spec.Properties`, `Spec.Guarded`)

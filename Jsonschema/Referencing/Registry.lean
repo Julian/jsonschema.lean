@@ -151,7 +151,7 @@ def resolveSpecification (reg : Registry) (fallback : Specification)
     match Dialect.fromStandardUri? uri with
     | some d => { dialect := d, vocabularies := d.defaultVocabularies }
     | none =>
-      let clean := Uri.normalizeBase uri
+      let clean := Url.RFC3986.normalizeBase uri
       match reg.resources.get? clean with
       | some metaRes =>
         match metaRes.schema with
@@ -183,7 +183,7 @@ def insertCrawled (reg : Registry) (cleanRetrieval : String)
 Also registers the resource under `retrievalUri` if its `$id` differs from `retrievalUri`. -/
 def withResource (reg : Registry) (retrievalUri : String) (spec : Specification)
     (contents : Value) : Registry :=
-  let cleanRetrieval := Uri.normalizeBase retrievalUri
+  let cleanRetrieval := Url.RFC3986.normalizeBase retrievalUri
   let resolver := reg.resolveSpecification
   match Resource.crawl cleanRetrieval spec contents resolver with
   | none => reg
@@ -198,7 +198,7 @@ def withJsonResource (reg : Registry) (retrievalUri : String) (spec : Specificat
 /-- Insert a strictly typed `DialectSchema` resource (and its embedded subresources) into the registry. -/
 def withDialectSchema (reg : Registry) (retrievalUri : String) (ds : DialectSchema)
     (spec : Specification := ds.specification) : Registry :=
-  let cleanRetrieval := Uri.normalizeBase retrievalUri
+  let cleanRetrieval := Url.RFC3986.normalizeBase retrievalUri
   let (mainRes, embedded) := Resource.crawlTyped cleanRetrieval spec ds reg.resolveSpecification
   insertCrawled reg cleanRetrieval mainRes embedded
 
@@ -229,7 +229,7 @@ def standardMetaschemas : Registry :=
 
 /-- Look up a `Resource` by fragment-free canonical URI (RFC 3986 normalized). -/
 def getResource? (reg : Registry) (uri : String) : Option Resource :=
-  reg.resources.get? (Uri.normalizeBase uri)
+  reg.resources.get? (Url.RFC3986.normalizeBase uri)
 
 /--
 Walk a `JsonPointer` inside `res.contents`, tracking any embedded `$id` subresources
@@ -255,8 +255,8 @@ def walkPointer (reg : Registry) (res : Resource) (ptr : JsonPointer)
         if stepKind == .schema && !relPtr.tokens.isEmpty then
           match Resource.getId? curVal with
           | some idStr =>
-            if !(Uri.stripFragment idStr).isEmpty then
-              let nb := Uri.stripFragment (Uri.resolve curBase idStr)
+            if !(Url.RFC3986.stripFragment idStr).isEmpty then
+              let nb := Url.RFC3986.stripFragment (Url.RFC3986.resolve curBase idStr)
               let ns := reg.resolveSpecification curSpec (Resource.getSchemaUri? curVal)
               (nb, ns, JsonPointer.empty)
             else (curBase, curSpec, relPtr)
@@ -281,8 +281,8 @@ def walkPointer (reg : Registry) (res : Resource) (ptr : JsonPointer)
         if stepKind == .schema && !relPtr.tokens.isEmpty then
           match Resource.getId? curVal with
           | some idStr =>
-            if !(Uri.stripFragment idStr).isEmpty then
-              let nb := Uri.stripFragment (Uri.resolve curBase idStr)
+            if !(Url.RFC3986.stripFragment idStr).isEmpty then
+              let nb := Url.RFC3986.stripFragment (Url.RFC3986.resolve curBase idStr)
               let ns := reg.resolveSpecification curSpec (Resource.getSchemaUri? curVal)
               (nb, ns, JsonPointer.empty)
             else (curBase, curSpec, relPtr)
@@ -333,8 +333,8 @@ def walkPointerValue (reg : Registry) (res : Resource) (ptr : JsonPointer)
         if stepKind == .schema && !relPtr.tokens.isEmpty then
           match Resource.getId? curVal with
           | some idStr =>
-            if !(Uri.stripFragment idStr).isEmpty then
-              let nb := Uri.stripFragment (Uri.resolve curBase idStr)
+            if !(Url.RFC3986.stripFragment idStr).isEmpty then
+              let nb := Url.RFC3986.stripFragment (Url.RFC3986.resolve curBase idStr)
               let ns := reg.resolveSpecification curSpec (Resource.getSchemaUri? curVal)
               (nb, ns, JsonPointer.empty)
             else (curBase, curSpec, relPtr)
@@ -352,8 +352,8 @@ def walkPointerValue (reg : Registry) (res : Resource) (ptr : JsonPointer)
         if stepKind == .schema && !relPtr.tokens.isEmpty then
           match Resource.getId? curVal with
           | some idStr =>
-            if !(Uri.stripFragment idStr).isEmpty then
-              let nb := Uri.stripFragment (Uri.resolve curBase idStr)
+            if !(Url.RFC3986.stripFragment idStr).isEmpty then
+              let nb := Url.RFC3986.stripFragment (Url.RFC3986.resolve curBase idStr)
               let ns := reg.resolveSpecification curSpec (Resource.getSchemaUri? curVal)
               (nb, ns, JsonPointer.empty)
             else (curBase, curSpec, relPtr)
@@ -395,8 +395,8 @@ Resolve any JSON reference (`refStr`) against `reg` from `scope`, modeled after
 JSON values (strings, numbers, booleans, arrays, `null`, or objects), not only JSON Schemas.
 -/
 def lookup (reg : Registry) (scope : DynamicScope) (refStr : String) : Option ResolvedValue :=
-  let resolved := Uri.resolve scope.currentBaseUri refStr
-  let (targetBase, frag?) := Uri.splitFragment resolved
+  let resolved := Url.RFC3986.resolve scope.currentBaseUri refStr
+  let (targetBase, frag?) := Url.RFC3986.splitFragment resolved
   match reg.resources.get? targetBase with
   | none => none
   | some targetRes =>
@@ -410,7 +410,7 @@ def lookup (reg : Registry) (scope : DynamicScope) (refStr : String) : Option Re
         dynamicScope := scope.push targetRes.baseUri targetRes.spec
       }
     | some frag =>
-      let decodedFrag := Uri.percentDecode frag
+      let decodedFrag := Url.percentDecode frag
       if frag.startsWith "/" || decodedFrag.startsWith "/" then
         match JsonPointer.fromUriFragment frag with
         | .ok ptr => walkPointerValue reg targetRes ptr scope
@@ -461,8 +461,8 @@ def localRefLookup (root : Schema) (refStr : String) : Option Schema :=
 /-- General RFC 3986 + JSON Pointer + anchor `$ref` resolution fallback. -/
 def resolveRefGeneral (reg : Registry) (scope : DynamicScope) (_dialect : Dialect)
     (refStr : String) : Option ResolvedTarget :=
-  let resolved := Uri.resolve scope.currentBaseUri refStr
-  let (targetBase, frag?) := Uri.splitFragment resolved
+  let resolved := Url.RFC3986.resolve scope.currentBaseUri refStr
+  let (targetBase, frag?) := Url.RFC3986.splitFragment resolved
   match reg.resources.get? targetBase with
   | none => none
   | some targetRes =>
@@ -477,7 +477,7 @@ def resolveRefGeneral (reg : Registry) (scope : DynamicScope) (_dialect : Dialec
         dynamicScope := scope.push targetRes.baseUri targetRes.spec
       }
     | some frag =>
-      let decodedFrag := Uri.percentDecode frag
+      let decodedFrag := Url.percentDecode frag
       if frag.startsWith "/" || decodedFrag.startsWith "/" then
         match JsonPointer.fromUriFragment frag with
         | .ok ptr => walkPointer reg targetRes ptr scope
@@ -628,7 +628,7 @@ def resolveDynamicRef (reg : Registry) (scope : DynamicScope) (dialect : Dialect
     -- v1 removes bookending; accept both plain-name `"foo"` (latest spec) and `"#foo"` (v1 suite;
     -- URI-fragment form `#...` is percent-decoded per RFC 3986/3987).
     let name :=
-      if refStr.startsWith "#" then Uri.percentDecode (refStr.drop 1).toString
+      if refStr.startsWith "#" then Url.percentDecode (refStr.drop 1).toString
       else refStr
     match findOutermostDynamicAnchor reg scope.frames name with
     | some (res, target) =>
@@ -644,12 +644,12 @@ def resolveDynamicRef (reg : Registry) (scope : DynamicScope) (dialect : Dialect
   | .draft202012 =>
     -- Draft 2020-12: first resolve lexically; if fragment is plain-name AND initial target resource
     -- defines a matching `$dynamicAnchor` (bookend), resolve to outermost dynamic scope match.
-    let resolved := Uri.resolve scope.currentBaseUri refStr
-    let (targetBase, frag?) := Uri.splitFragment resolved
+    let resolved := Url.RFC3986.resolve scope.currentBaseUri refStr
+    let (targetBase, frag?) := Url.RFC3986.splitFragment resolved
     match frag? with
     | some frag =>
-      let decodedFrag := Uri.percentDecode frag
-      if Uri.isPlainNameFragment decodedFrag then
+      let decodedFrag := Url.percentDecode frag
+      if Url.RFC3986.isPlainNameFragment decodedFrag then
         match reg.resources.get? targetBase with
         | some initRes =>
           if initRes.dynamicAnchors.contains decodedFrag then
@@ -681,7 +681,7 @@ initial `DynamicScope`. Returns `none` iff `rootVal` is not a valid JSON Schema 
 -/
 def prepareRoot (reg : Registry) (rootUri : String) (defaultSpec : Specification)
     (rootVal : Value) : Option (Registry × Resource × DynamicScope) :=
-  let cleanRetrieval := Uri.normalizeBase rootUri
+  let cleanRetrieval := Url.RFC3986.normalizeBase rootUri
   match Resource.crawl cleanRetrieval defaultSpec rootVal reg.resolveSpecification with
   | none => none
   | some (mainRes, embedded) =>
@@ -694,7 +694,7 @@ Cannot fail with an invalid root schema!
 -/
 def prepareTypedRoot (reg : Registry) (rootUri : String) (ds : DialectSchema)
     (spec : Specification := ds.specification) : Registry × Resource × DynamicScope :=
-  let cleanRetrieval := Uri.normalizeBase rootUri
+  let cleanRetrieval := Url.RFC3986.normalizeBase rootUri
   let (mainRes, embedded) := Resource.crawlTyped cleanRetrieval spec ds reg.resolveSpecification
   let reg' := insertCrawled reg cleanRetrieval mainRes embedded
   (reg', mainRes, DynamicScope.singleton mainRes.baseUri mainRes.spec)
@@ -713,9 +713,9 @@ theorem prepareTypedRoot_registered (reg : Registry) (rootUri : String) (ds : Di
     r.2.1.spec = reg.resolveSpecification spec (Resource.getSchemaUri? ds.toValue) := by
   dsimp only [prepareTypedRoot, insertCrawled]
   have hcb : (DynamicScope.singleton
-      (Resource.crawlTyped (Uri.normalizeBase rootUri) spec ds reg.resolveSpecification).1.baseUri
-      (Resource.crawlTyped (Uri.normalizeBase rootUri) spec ds reg.resolveSpecification).1.spec).currentBaseUri =
-      (Resource.crawlTyped (Uri.normalizeBase rootUri) spec ds reg.resolveSpecification).1.baseUri := rfl
+      (Resource.crawlTyped (Url.RFC3986.normalizeBase rootUri) spec ds reg.resolveSpecification).1.baseUri
+      (Resource.crawlTyped (Url.RFC3986.normalizeBase rootUri) spec ds reg.resolveSpecification).1.spec).currentBaseUri =
+      (Resource.crawlTyped (Url.RFC3986.normalizeBase rootUri) spec ds reg.resolveSpecification).1.baseUri := rfl
   refine ⟨?_, hcb.symm, Resource.crawlTyped_schema _ _ _ _, Resource.crawlTyped_spec _ _ _ _⟩
   rw [hcb]
   simp [Std.HashMap.get?_eq_getElem?]

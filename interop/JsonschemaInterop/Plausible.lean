@@ -11,7 +11,7 @@ Re-exports the complete `Plausible` bridge under `JsonschemaInterop.PlausibleBri
 
 - `JsonschemaInterop.Plausible.Data`: `Arbitrary` and `Shrinkable` instances for `Decimal`,
   `PosDecimal`, `SimpleType`, `TypeConstraint`, `UniqueStrings`, `RegexPattern`, `JsonPointer`,
-  `Uri`, `UriRef`, dialect identifier wrappers, and recursive `Value` (with deep structural
+  `Url.RFC3986.Reference`, `UriRef`, dialect identifier wrappers, and recursive `Value` (with deep structural
   shrinking).
 - `JsonschemaInterop.Plausible.FromSchema`: `hypothesis-jsonschema`-style schema-directed instance
   generation (`fromSchema`, `fromV1Schema`, `fromCoreSchema`, `fromSchemaJson`), regex-AST string

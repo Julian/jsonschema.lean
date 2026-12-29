@@ -828,7 +828,7 @@ private theorem resolveDynMeta_d2020 {curUri : String} {sc : DynamicScope}
       t.dynamicScope.currentBaseUri = draft202012MetaUri ∧
       t.dynamicScope.frames.head? = some ⟨draft202012MetaUri, Specification.draft202012⟩ := by
   have hcurLookup : ∃ initRes,
-      Uri.splitFragment (Uri.resolve curUri "#meta") = (curUri, some "meta") ∧
+      Url.RFC3986.splitFragment (Url.RFC3986.resolve curUri "#meta") = (curUri, some "meta") ∧
       Registry.standardMetaschemas.resources.get? curUri = some initRes ∧
       initRes.dynamicAnchors.contains "meta" = true := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
@@ -853,8 +853,8 @@ private theorem resolveDynMeta_d2020 {curUri : String} {sc : DynamicScope}
       exact findOutermost_cons_some (f := ⟨draft202012MetaUri, Specification.draft202012⟩)
         stdMeta_get?_schema (mkDraft202012MetaResource_dynAnchor_meta _ _)
     unfold Registry.resolveDynamicRef
-    have hpd : Uri.percentDecode "meta" = "meta" := by decide
-    have hpn : Uri.isPlainNameFragment "meta" = true := by decide
+    have hpd : Url.percentDecode "meta" = "meta" := by decide
+    have hpn : Url.RFC3986.isPlainNameFragment "meta" = true := by decide
     simp only [hcur, hsp, hpd, hpn, hgetInit, hcont, ↓reduceIte, hframes, hfind]
     refine ⟨_, rfl, ?_, rfl, ?_, ?_⟩
     · exact d2020Schema_toCore_eq
@@ -1335,7 +1335,7 @@ theorem draft202012_typed_ast_adequate_ctx :
           have hstep : ∀ (rStr tUri : String) (tRes : Resource) (tCore : Schema),
               Registry.standardMetaschemas.resources.get? tUri = some tRes →
               (rStr == "#") = false → Registry.parseSimpleDefRef rStr = none →
-              Uri.splitFragment (Uri.resolve draft202012MetaUri rStr) = (tUri, none) →
+              Url.RFC3986.splitFragment (Url.RFC3986.resolve draft202012MetaUri rStr) = (tUri, none) →
               tRes.baseUri = tUri → tRes.spec = Specification.draft202012 → tRes.schema = tCore →
               (∀ c' : EvalCtx, c'.spec = Specification.draft202012 → Validates Registry.standardMetaschemas c' tCore (.bool b)) →
               Validates Registry.standardMetaschemas
@@ -1415,7 +1415,7 @@ theorem draft202012_typed_ast_adequate_ctx :
           have hstep : ∀ (rStr tUri : String) (tRes : Resource) (tCore : Schema),
               Registry.standardMetaschemas.resources.get? tUri = some tRes →
               (rStr == "#") = false → Registry.parseSimpleDefRef rStr = none →
-              Uri.splitFragment (Uri.resolve draft202012MetaUri rStr) = (tUri, none) →
+              Url.RFC3986.splitFragment (Url.RFC3986.resolve draft202012MetaUri rStr) = (tUri, none) →
               tRes.baseUri = tUri → tRes.spec = Specification.draft202012 → tRes.schema = tCore →
               (∀ c' : EvalCtx, c'.spec = Specification.draft202012 →
                 c'.dynamicScope.currentBaseUri = tUri →
@@ -3398,8 +3398,8 @@ theorem draft202012_vs_v1_ref_dynamicAnchor_separation :
       unfold Registry.resolveRef Registry.resolveRefGeneral
       have hnh : ("#foo" == "#") = false := by decide
       have hnd : Registry.parseSimpleDefRef "#foo" = none := by decide
-      have hsp : Uri.splitFragment (Uri.resolve baseUri "#foo") = (baseUri, some "foo") := by decide
-      have hpd : Uri.percentDecode "foo" = "foo" := by decide
+      have hsp : Url.RFC3986.splitFragment (Url.RFC3986.resolve baseUri "#foo") = (baseUri, some "foo") := by decide
+      have hpd : Url.percentDecode "foo" = "foo" := by decide
       have hns : ("foo".startsWith "/") = false := by
         rw [String.startsWith_string_eq_false_iff]; decide
       have hget : (mkReg Specification.draft202012).resources.get? baseUri =
@@ -3423,8 +3423,8 @@ theorem draft202012_vs_v1_ref_dynamicAnchor_separation :
       unfold Registry.resolveRef Registry.resolveRefGeneral
       have hnh : ("#foo" == "#") = false := by decide
       have hnd : Registry.parseSimpleDefRef "#foo" = none := by decide
-      have hsp : Uri.splitFragment (Uri.resolve baseUri "#foo") = (baseUri, some "foo") := by decide
-      have hpd : Uri.percentDecode "foo" = "foo" := by decide
+      have hsp : Url.RFC3986.splitFragment (Url.RFC3986.resolve baseUri "#foo") = (baseUri, some "foo") := by decide
+      have hpd : Url.percentDecode "foo" = "foo" := by decide
       have hns : ("foo".startsWith "/") = false := by
         rw [String.startsWith_string_eq_false_iff]; decide
       have hget : (mkReg Specification.v1).resources.get? baseUri = some (mkRes Specification.v1) := by
@@ -3502,7 +3502,7 @@ theorem draft202012_vs_v1_dynamicRef_bookend_separation :
     unfold Registry.resolveRef Registry.resolveRefGeneral
     have hnh : (innerUri == "#") = false := by decide
     have hnd : Registry.parseSimpleDefRef innerUri = none := by decide
-    have hsp : Uri.splitFragment (Uri.resolve outerUri innerUri) = (innerUri, none) := by decide
+    have hsp : Url.RFC3986.splitFragment (Url.RFC3986.resolve outerUri innerUri) = (innerUri, none) := by decide
     have hcur : (singletonCtx outerUri spec).dynamicScope.currentBaseUri = outerUri := rfl
     have hpush : (singletonCtx outerUri spec).dynamicScope.push innerUri spec =
         ⟨[⟨outerUri, spec⟩, ⟨innerUri, spec⟩]⟩ := by
@@ -3525,9 +3525,9 @@ theorem draft202012_vs_v1_dynamicRef_bookend_separation :
       } := by
     unfold Registry.resolveDynamicRef
     have hcur : sc2020.currentBaseUri = innerUri := rfl
-    have hsp : Uri.splitFragment (Uri.resolve innerUri "#node") = (innerUri, some "node") := by decide
-    have hpd : Uri.percentDecode "node" = "node" := by decide
-    have hpn : Uri.isPlainNameFragment "node" = true := by decide
+    have hsp : Url.RFC3986.splitFragment (Url.RFC3986.resolve innerUri "#node") = (innerUri, some "node") := by decide
+    have hpd : Url.percentDecode "node" = "node" := by decide
+    have hpn : Url.RFC3986.isPlainNameFragment "node" = true := by decide
     have hnocont : (mkInner Specification.draft202012).dynamicAnchors.contains "node" = false := by
       simp [mkInner]
     simp only [hcur, hsp, hpd, hpn, hgetInner, hnocont, Bool.false_eq_true, ↓reduceIte]
@@ -3561,7 +3561,7 @@ theorem draft202012_vs_v1_dynamicRef_bookend_separation :
       apply String.toList_injective
       rw [String.Slice.toList_copy_drop, String.copy_toSlice]
       rfl
-    have hdrop : Uri.percentDecode ("#node".drop 1).toString = "node" := by
+    have hdrop : Url.percentDecode ("#node".drop 1).toString = "node" := by
       rw [hdrop1]; decide
     have hdanc : (mkOuter Specification.v1).dynamicAnchors.get? "node" =
         some ⟨JsonPointer.empty, .obj [("type", .str "string")], strSch⟩ := by
@@ -3766,7 +3766,7 @@ theorem draft202012_vs_v1_vocabulary_separation :
     unfold Dialect.fromStandardUri? Dialect.normalizeSchemaUri
     simp only [hends, Bool.false_eq_true, ↓reduceIte]
     rfl
-  have hstrip : Uri.normalizeBase metaUri = metaUri := by decide
+  have hstrip : Url.RFC3986.normalizeBase metaUri = metaUri := by decide
   have hspec2020 : (mkReg Specification.draft202012).resolveSpecification Specification.draft202012 (some metaUri) =
       { dialect := .draft202012
         vocabularies := Vocabularies.fromVocabularyMap [

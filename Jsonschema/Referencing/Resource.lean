@@ -3,7 +3,7 @@ module
 public import Std.Data.HashMap
 public import Jsonschema.Data.Value
 public import Jsonschema.Data.Pointer
-public import Jsonschema.Data.Uri
+public import Url.RFC3986
 public import Jsonschema.Schema
 public import Jsonschema.Schema.DialectSchema
 
@@ -156,8 +156,8 @@ def crawlWalk (resolveSpec : Specification → Option String → Specification)
     else
       match getId? (.obj fs) with
       | some subId =>
-        let stripped := Uri.stripFragment subId
-        let subBase := Uri.stripFragment (Uri.resolve curBase subId)
+        let stripped := Url.RFC3986.stripFragment subId
+        let subBase := Url.RFC3986.stripFragment (Url.RFC3986.resolve curBase subId)
         if !stripped.isEmpty && subBase != curBase then
           let subSpec := resolveSpec curSpec (getSchemaUri? (.obj fs))
           match Schema.fromValueForDialect? subSpec.dialect (.obj fs) with
@@ -213,9 +213,9 @@ def crawl (baseUri : String) (spec : Specification) (root : Value)
     let effectiveBase :=
       match getId? root with
       | some idStr =>
-        if (Uri.stripFragment idStr).isEmpty then Uri.normalizeBase baseUri
-        else Uri.stripFragment (Uri.resolve baseUri idStr)
-      | none => Uri.normalizeBase baseUri
+        if (Url.RFC3986.stripFragment idStr).isEmpty then Url.RFC3986.normalizeBase baseUri
+        else Url.RFC3986.stripFragment (Url.RFC3986.resolve baseUri idStr)
+      | none => Url.RFC3986.normalizeBase baseUri
     let (anchors, dynAnchors, embedded) :=
       crawlWalk resolveSpec true JsonPointer.empty effectiveBase effectiveSpec root ({}, {}, [])
     let mainRes : Resource := {
@@ -242,9 +242,9 @@ def crawlTyped (baseUri : String) (spec : Specification) (ds : DialectSchema)
   let effectiveBase :=
     match getId? root with
     | some idStr =>
-      if (Uri.stripFragment idStr).isEmpty then Uri.normalizeBase baseUri
-      else Uri.stripFragment (Uri.resolve baseUri idStr)
-    | none => Uri.normalizeBase baseUri
+      if (Url.RFC3986.stripFragment idStr).isEmpty then Url.RFC3986.normalizeBase baseUri
+      else Url.RFC3986.stripFragment (Url.RFC3986.resolve baseUri idStr)
+    | none => Url.RFC3986.normalizeBase baseUri
   let (anchors, dynAnchors, embedded) :=
     crawlWalk resolveSpec true JsonPointer.empty effectiveBase effectiveSpec root ({}, {}, [])
   let mainRes : Resource := {

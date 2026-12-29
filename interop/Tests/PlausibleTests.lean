@@ -150,8 +150,8 @@ private def checkCoreDataSuite : IO Bool := do
       (match runGenDet (genValueWithDupKeys 3) (seed + 17) 25 with
       | .ok v => (Value.ofJson v.toJson).eqvB v
       | .error _ => false) = true)
-  let r7 ← runCheck "Uri.stripFragment idempotent (Arbitrary UriRef incl. queries & fragments)"
-    (∀ (u : UriRef), Uri.stripFragment (Uri.stripFragment u.raw) = Uri.stripFragment u.raw)
+  let r7 ← runCheck "Url.RFC3986.stripFragment idempotent (Arbitrary UriRef incl. queries & fragments)"
+    (∀ (u : UriRef), Url.RFC3986.stripFragment (Url.RFC3986.stripFragment u.raw) = Url.RFC3986.stripFragment u.raw)
   let r8 ← runCheck "JsonPointer.parse (p.toString) round-trip (Arbitrary JsonPointer)"
     (∀ (p : JsonPointer),
       (match JsonPointer.parse p.toString with | .ok q => q == p | .error _ => false) = true)

@@ -13,8 +13,9 @@ relaxedAutoImplicit = false
 linter.unusedVariables = true
 
 [[require]]
-name = "uri"
-path = "uri"
+name = "url"
+git = "https://github.com/Julian/lean-url"
+rev = "v2026.12.1"
 
 [[lean_lib]]
 name = "Jsonschema"

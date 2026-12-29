@@ -222,7 +222,7 @@ theorem sameSemCtx_enterSubschema_kws (reg : Registry) {c1 c2 : EvalCtx}
     | none => exact ⟨hloc, hbase, hspec, hscope⟩
     | some idStr =>
       dsimp only
-      cases (Uri.stripFragment idStr).isEmpty with
+      cases (Url.RFC3986.stripFragment idStr).isEmpty with
       | true => exact ⟨hloc, hbase, hspec, hscope⟩
       | false =>
         simp only [Bool.not_false, ↓reduceIte, SameSemCtx, hloc, hbase, hspec, hscope, and_self]
@@ -3099,7 +3099,7 @@ private theorem enterSubschema_preserves_loc_base_ptr_voc
     | none => exact ⟨hloc, hbase, by rw [hptr], hvoc⟩
     | some idStr =>
       dsimp only
-      cases (Uri.stripFragment idStr).isEmpty with
+      cases (Url.RFC3986.stripFragment idStr).isEmpty with
       | true =>
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         exact ⟨hloc, hbase, by rw [hptr], hvoc⟩

@@ -157,7 +157,7 @@ theorem outcomesAgree_enter {reg : Registry} {ctx : EvalCtx} {s1 s2 : Schema}
         | none => exact ⟨rfl, rfl, rfl, rfl⟩
         | some idStr =>
           dsimp only
-          by_cases hne : (!(Uri.stripFragment idStr).isEmpty) = true
+          by_cases hne : (!(Url.RFC3986.stripFragment idStr).isEmpty) = true
           · simp only [hne, ↓reduceIte]; exact ⟨rfl, rfl, rfl, rfl⟩
           · simp only [hne]; exact ⟨rfl, rfl, rfl, rfl⟩
     exact sameSemCtx_trans hcomm he
@@ -177,7 +177,7 @@ theorem outcomesAgree_enter {reg : Registry} {ctx : EvalCtx} {s1 s2 : Schema}
         | none => exact ⟨rfl, rfl, rfl, rfl⟩
         | some idStr =>
           dsimp only
-          by_cases hne : (!(Uri.stripFragment idStr).isEmpty) = true
+          by_cases hne : (!(Url.RFC3986.stripFragment idStr).isEmpty) = true
           · simp only [hne, ↓reduceIte]; exact ⟨rfl, rfl, rfl, rfl⟩
           · simp only [hne]; exact ⟨rfl, rfl, rfl, rfl⟩
     exact sameSemCtx_trans he hcomm
@@ -206,7 +206,7 @@ theorem outcomesAgree_enter_sameLoc {reg : Registry} {ctx : EvalCtx} {s1 s2 : Sc
         | none => rfl
         | some idStr =>
           dsimp only
-          by_cases hne : (!(Uri.stripFragment idStr).isEmpty) = true
+          by_cases hne : (!(Url.RFC3986.stripFragment idStr).isEmpty) = true
           · simp only [hne, ↓reduceIte]
           · simp only [hne, Bool.false_eq_true, ↓reduceIte]
   rw [hw ctx s1, hw ctx s2] at h1
@@ -1652,7 +1652,7 @@ private theorem enterSubschema_spec_of_noDialectSwitch (reg : Registry) (c : Eva
     | none => rfl
     | some idStr =>
       dsimp only
-      by_cases hemp : (Uri.stripFragment idStr).isEmpty = true
+      by_cases hemp : (Url.RFC3986.stripFragment idStr).isEmpty = true
       · simp [hemp]
       · simp [hemp, hscNone, Registry.resolveSpecification]
 

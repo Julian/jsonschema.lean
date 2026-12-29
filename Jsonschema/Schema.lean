@@ -1,7 +1,7 @@
 module
 
 public import Jsonschema.Data.Value
-public import Jsonschema.Data.Uri
+public import Url.RFC3986
 public import Jsonschema.Dialect
 
 @[expose] public section
@@ -348,7 +348,7 @@ def fromValueForDialect? (dialect : Dialect) (v : Value) (isRoot : Bool := true)
     let effDialect : Dialect :=
       let hasNewResource :=
         isRoot || match getStr "$id" with
-          | some idStr => !(Uri.stripFragment idStr).isEmpty
+          | some idStr => !(Url.RFC3986.stripFragment idStr).isEmpty
           | none => false
       if hasNewResource then
         match getStr "$schema" with
@@ -580,7 +580,7 @@ def noRootId : Schema → Bool
   | .obj o =>
     match o.id with
     | none => true
-    | some idStr => (Uri.stripFragment idStr).isEmpty
+    | some idStr => (Url.RFC3986.stripFragment idStr).isEmpty
 
 /-! ### Exact Syntactic Equality (`structEq`) -/
 

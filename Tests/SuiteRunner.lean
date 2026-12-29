@@ -486,7 +486,7 @@ def runReferencingFile (spec : Specification) (label : String)
           match t with
           | .obj tFs =>
             match Value.lookupField tFs "base_uri" with
-            | some (.str baseUri) => DynamicScope.singleton (Uri.normalizeBase baseUri) spec
+            | some (.str baseUri) => DynamicScope.singleton (Url.RFC3986.normalizeBase baseUri) spec
             | _ => ⟨[]⟩
           | _ => ⟨[]⟩
         st := st.merge (runReferencingTest reg spec label fileName s!"test[{idx}]" scope t)

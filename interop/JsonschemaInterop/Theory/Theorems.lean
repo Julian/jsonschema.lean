@@ -252,14 +252,14 @@ construction on root-`$id` schemas! -/
 theorem sameSemCtx_enterSubschema_of_matching_id (reg : Registry) (ctx : EvalCtx) (kws : List String)
     {o : SchemaObj} {idStr : String}
     (hid : o.id = some idStr)
-    (hres : Uri.stripFragment (Uri.resolve ctx.baseUri idStr) = ctx.baseUri)
+    (hres : Url.RFC3986.stripFragment (Url.RFC3986.resolve ctx.baseUri idStr) = ctx.baseUri)
     (hspec : reg.resolveSpecification ctx.spec o.schemaUri = ctx.spec)
     (hpush : ctx.dynamicScope.push ctx.baseUri ctx.spec = ctx.dynamicScope) :
     SameSemCtx (ctx.enterSubschema reg kws (.obj o)) ctx := by
   unfold EvalCtx.enterSubschema
   dsimp only
   rw [hid]
-  by_cases hemp : (Uri.stripFragment idStr).isEmpty = true
+  by_cases hemp : (Url.RFC3986.stripFragment idStr).isEmpty = true
   · simp only [hemp, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     exact sameSemCtx_withPtr ctx _
   · simp only [hemp, Bool.not_false, ↓reduceIte, hres, hspec, hpush]

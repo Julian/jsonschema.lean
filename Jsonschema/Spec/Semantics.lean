@@ -372,8 +372,8 @@ def enterSubschema (reg : Registry) (ctx : EvalCtx) (kws : List String) (sub : S
   | .obj o =>
     match o.id with
     | some idStr =>
-      if !(Uri.stripFragment idStr).isEmpty then
-        let newBase := Uri.stripFragment (Uri.resolve ctx.baseUri idStr)
+      if !(Url.RFC3986.stripFragment idStr).isEmpty then
+        let newBase := Url.RFC3986.stripFragment (Url.RFC3986.resolve ctx.baseUri idStr)
         let newSpec := reg.resolveSpecification ctx.spec o.schemaUri
         { ctx with
           baseUri := newBase

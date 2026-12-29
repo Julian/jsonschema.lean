@@ -441,7 +441,7 @@ theorem enterSubschema_spec_eq_of_noVocabSwitch (reg : Registry) (ctx : EvalCtx)
       simp only [hid, Option.isSome_some, Bool.true_and, Bool.not_eq_true'] at hns
       cases hsu : o.schemaUri with
       | none =>
-        by_cases hemp : (!(Uri.stripFragment idStr).isEmpty) = true <;> simp [hid, hsu, hemp, Registry.resolveSpecification]
+        by_cases hemp : (!(Url.RFC3986.stripFragment idStr).isEmpty) = true <;> simp [hid, hsu, hemp, Registry.resolveSpecification]
       | some _ => simp [hsu] at hns
 
 /--
