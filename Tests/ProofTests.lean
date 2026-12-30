@@ -1010,15 +1010,28 @@ def ccvLinkedList : CertifiedCompiledValidator listRegistry listRootCtx linkedLi
 #guard (decide (DialectSchema.draft202012 literalUserSchema = DialectSchema.draft202012 literalUserSchema) == true)
 #guard (decide ((DecodeError.runtimeError "x") = (DecodeError.runtimeError "x")) == true)
 
-/-! ### 7d. Unicode Exactness & Hardened `Guarded` / Multi-Resource Recursion Tests -/
+/-! ### 7d. Unicode Property Dispatch & Hardened `Guarded` / Multi-Resource Recursion Tests -/
 
--- All 14 Unicode general-category range tables are KERNEL-PROVED `RangesSorted` in `Unicode.lean`
--- (`letterRanges_sorted` .. `otherRanges_sorted`), proving `inRanges` binary search exact!
-theorem unicode_letter_exact (c : Char) :
-    Unicode.inRanges Unicode.letterRanges c = true ↔
-      ∃ (i : Nat) (hi : i < Unicode.letterRanges.size),
-        Unicode.letterRanges[i].1 ≤ c.val ∧ c.val ≤ Unicode.letterRanges[i].2 :=
-  Unicode.inRanges_iff Unicode.letterRanges Unicode.letterRanges_sorted c
+-- Kernel-reducible Unicode property dispatch via `UnicodeBasic` (`by decide` works in `module` mode
+-- with standard Lean axioms only)
+theorem unicode_letter_decide : Unicode.matchProperty "L" 'λ' = some true := by decide
+theorem unicode_gc_prefix_decide : Unicode.matchProperty "General_Category=Lu" 'A' = some true := by decide
+theorem unicode_gc_short_prefix_decide : Unicode.matchProperty "gc=digit" '7' = some true := by decide
+theorem unicode_gc_reject_non_gc : Unicode.matchProperty "gc=Assigned" 'a' = none := by decide
+theorem unicode_gc_reject_malformed : Unicode.matchProperty "gc=L=L" 'a' = none := by decide
+theorem unicode_assigned_decide : Unicode.matchProperty "Assigned" 'a' = some true ∧
+    Unicode.matchProperty "Assigned" '\uFFFF' = some false := by decide
+theorem unicode_space_separator_decide : Unicode.isSpaceSeparator '\u2000' = true := by decide
+theorem unicode_wspace_alias_decide : Unicode.matchProperty "WSpace" '\u3000' = some true ∧
+    Unicode.matchProperty "space" '\u3000' = some true := by decide
+theorem unicode_binary_prop_decide : Unicode.matchProperty "Alphabetic" 'é' = some true := by decide
+theorem unicode_bidi_mirrored_decide : Unicode.matchProperty "Bidi_Mirrored" '(' = some true := by decide
+theorem unicode_default_ignorable_decide :
+    Unicode.matchProperty "Default_Ignorable_Code_Point" '\u200B' = some true := by decide
+theorem unicode_reject_non_ecma_idsu : Unicode.matchProperty "IDS_Unary_Operator" 'a' = none := by decide
+theorem unicode_gc_subset_letter (c : Char) (h : c ∈ _root_.Unicode.GC.Lu) :
+    c ∈ _root_.Unicode.GC.L :=
+  _root_.Unicode.GC.mem_of_subset_of_mem (by decide) h
 
 /-- **Multi-level nested `Draft202012.Schema` helper definitions** (with `minLength := some 1` and
 multiple properties) discharged automatically by hardened `jsonschema_wf`! -/

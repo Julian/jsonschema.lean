@@ -25,7 +25,7 @@ def validateExample : Except String Bool := do
 
 ## Architecture
 
-- **Core package (`Jsonschema`)**: pure Lean 4 runtime validator (depending only on `lean-url`), dialect-typed ASTs (`Draft202012.Schema`, `V1.Schema`), `schema%` compile-time DSL, verified lockstep Thompson NFA regex engine (`RegexProofs`), guardedness termination (`jsonschema_wf`), and multi-tier verified optimizing compiler (`Optimize.*`, `Eval.*`).
+- **Core package (`Jsonschema`)**: Lean 4 runtime validator (depending only on `lean-url` and `UnicodeBasic`), dialect-typed ASTs (`Draft202012.Schema`, `V1.Schema`), `schema%` compile-time DSL, verified lockstep Thompson NFA regex engine (`RegexProofs`), guardedness termination (`jsonschema_wf`), and multi-tier verified optimizing compiler (`Optimize.*`, `Eval.*`).
 - **Meta-theory & ecosystem package (`interop/`, `JsonschemaInterop`)**: purely theoretical results not required to run the compiled validator — algebraic equivalence/subsumption laws, semantic quotients & Mathlib `BooleanAlgebra` (with Cantor incompleteness and computable `DecidableLE` / `DecidableEq` on the 28-keyword decidable sublattice via `Sat`), Cslib 17-keyword contextual equivalence, full abstraction & coarsest-congruence hierarchy, official Draft 2020-12 / v1 meta-schema self-validation, typed-AST adequacy, dialect separation & Cslib `LTS.Terminating`, production NFA ↔ Cslib `εNA` language equality, and Plausible / `hypothesis-jsonschema` property-based testing.
 
 ## Development & Verification

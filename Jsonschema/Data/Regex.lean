@@ -63,7 +63,7 @@ inductive Pattern where
     v == 0x20 || v == 0x09 || v == 0x0A || v == 0x0D || v == 0x0B || v == 0x0C
   else
     v == 0xA0 || v == 0xFEFF || v == 0x2028 || v == 0x2029 ||
-    Unicode.inRanges Unicode.spaceSeparatorRanges c
+    Unicode.isSpaceSeparator c
 
 def matchAtom (a : CharAtom) (c : Char) : Bool :=
   match a with
